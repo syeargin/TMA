@@ -291,3 +291,71 @@ describe("fast match entry", () => {
     expect((await call("POST", url("matches/bulk"), COACH, { date: D2, play: [{ ifWe: "win", after: "#3" }] })).status).toBe(400);
   });
 });
+
+describe("match numbers and deleting a match", () => {
+  const E = "nb", D = "2027-01-09";
+  const url = (p: string) => `/teams/${T}/events/${E}/${p}`;
+  const doc = async () => (await bundle(COACH)).matches[E] as MatchDoc;
+  beforeAll(async () => {
+    await put({ ...keys.event(T, E), type: "Event", eid: E, kind: "tournament", title: "New Year Bash", date: D });
+  });
+
+  it("reads numbers as typed, labels them, and spots duplicates", () => {
+    expect(M.readMatchNo("P7 M2")).toEqual({ pool: "7", matchNo: "2" });
+    expect(M.readMatchNo("7-2")).toEqual({ pool: "7", matchNo: "2" });
+    expect(M.readMatchNo("Match 154")).toEqual({ matchNo: "154" });
+    expect(M.readMatchNo("G2")).toEqual({ matchNo: "G2" });
+    expect(M.matchLabel({ matchNo: "2", pool: "7" })).toBe("M2");
+    expect(M.matchLabel({ matchNo: "2", pool: "7" }, true)).toBe("P7 · M2");
+    expect(M.matchLabel({})).toBe("");
+    const d = { matches: { a: { date: D, n: 1, matchNo: "2", pool: "7", format: 2, sets: [] }, b: { date: D, n: 2, matchNo: "2", pool: "8", format: 2, sets: [] } }, work: { w: { id: "w", date: D, matchNo: "2", pool: "7", teams: ["x", "y"], group: "A" } } } as unknown as MatchDoc;
+    expect([...M.duplicateNumbers(d, D)].sort()).toEqual(["a", "w"]);
+    expect(M.poolsOn(d, D)).toEqual(["7", "8"]);
+  });
+
+  it("keeps numbers and pools through the pool fill, schedule edits and score saves", async () => {
+    const r = await call("POST", url("matches/bulk"), COACH, {
+      date: D,
+      play: [{ time: "9:00 AM", opponent: "Metro", matchNo: "2", pool: "7", format: 2 }, { time: "11:00 AM", opponent: "Coastal", matchNo: "4", pool: "7", format: 2 }, { time: "1:00 PM", opponent: "Lakeside", matchNo: "6", pool: "7", format: 2 }],
+      work: [{ time: "8:00 AM", matchNo: "1", pool: "7", teams: ["Lakeside", "Coastal"] }]
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.matches[0]).toMatchObject({ matchNo: "2", pool: "7" });
+    expect(r.body.work[0]).toMatchObject({ matchNo: "1", pool: "7" });
+    expect((await call("PUT", url(`matches/${D}-1/schedule`), COACH, { matchNo: "3" })).body.match).toMatchObject({ matchNo: "3", pool: "7" });
+    await save(COACH, `${D}-1`, { opponent: "Metro", format: 2, sets: [{ us: 25, them: 20 }, { us: 25, them: 19 }] }, E);
+    let d = await doc();
+    expect(d.matches![`${D}-1`]).toMatchObject({ matchNo: "3", pool: "7", result: "W" });
+    // A work match saved without its pool (as the Ref jobs page does) keeps it.
+    const w = M.workList(d)[0];
+    await call("PUT", url(`work/${w.id}`), COACH, { date: D, teams: w.teams, matchNo: "1", group: "B" });
+    d = await doc();
+    expect(M.workList(d)[0]).toMatchObject({ pool: "7", matchNo: "1" });
+  });
+
+  it("deletes a match and its row, moving later rows up and keeping their links", async () => {
+    // Row 3 waits on row 2.
+    const r = await call("POST", url("matches/bulk"), COACH, { date: D, play: [{ time: "3:00 PM", round: "Gold Semifinal", ifWe: "win", after: `${D}-2` }] });
+    expect(r.body.matches[0].n).toBe(4);
+    expect((await call("POST", url(`matches/${D}-1/delete`), MIA)).status).toBe(403);
+    expect((await call("POST", url(`matches/${D}-1/delete`), COACH)).status).toBe(200);
+    let d = await doc();
+    expect(Object.keys(d.matches!).sort()).toEqual([`${D}-1`, `${D}-2`, `${D}-3`]);
+    expect(d.matches![`${D}-1`]).toMatchObject({ opponent: "Coastal", matchNo: "4" });
+    expect(d.matches![`${D}-3`]).toMatchObject({ round: "Gold Semifinal", after: `${D}-1` });
+    expect(d.slots![D]).toBe(3);
+    // Keep: the waiting row stays as a plain row.
+    await call("POST", url(`matches/${D}-1/delete`), COACH, { dependents: "keep" });
+    d = await doc();
+    expect(d.matches![`${D}-2`]).toMatchObject({ round: "Gold Semifinal" });
+    expect(d.matches![`${D}-2`].after).toBeUndefined();
+    // Delete: rows waiting on it go too, including a work match.
+    await call("POST", url("matches/bulk"), COACH, { date: D, play: [{ round: "Gold Final", ifWe: "win", after: `${D}-2` }], work: [{ round: "Gold Semifinal", ifWe: "lose", after: `${D}-2` }] });
+    const del = await call("POST", url(`matches/${D}-2/delete`), COACH, { dependents: "delete" });
+    expect(del.body).toEqual({ deleted: 2, deletedWork: 1 });
+    d = await doc();
+    expect(Object.values(d.matches!).map((m) => m.opponent)).toEqual(["Lakeside"]);
+    expect(M.workList(d)).toHaveLength(1);
+    expect((await call("POST", url(`matches/${D}-9/delete`), COACH)).status).toBe(404);
+  });
+});

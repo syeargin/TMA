@@ -122,3 +122,24 @@ select.mt-cell.sm{width:96px}
   .mt-edit .mt-work td{background:none}
   .mt-edit tr.mt-work{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--warn);padding-left:4px}
 }
+
+/* Match numbers and deleting */
+.mt-no{font-family:var(--f-cond);font-weight:700;letter-spacing:.03em;white-space:nowrap}
+.mt-cell.no{width:64px;text-align:center}
+.mt-cell.dup{border-color:var(--warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--warn) 25%,transparent)}
+.mt-state.warn{color:var(--warn)}
+.mt-pool{display:inline-block;font-size:11px;font-weight:700;color:var(--ink-3);margin-right:4px}
+.mt-del{border:0;background:none;color:var(--ink-3);font-size:15px;width:36px;height:36px;border-radius:8px;cursor:pointer}
+.mt-del:hover,.mt-del:focus-visible{background:var(--bad-soft);color:var(--bad)}
+.mt-deleted td,.mt-confirm td{padding:10px 8px!important;background:var(--surface-2)}
+.mt-confirm td{background:color-mix(in srgb,var(--warn) 10%,var(--bg))}
+.am-no{flex-direction:row!important;align-items:center;gap:10px;flex-wrap:wrap}
+@media (max-width:640px){
+  .mt-edit tr{grid-template-columns:58px minmax(0,1fr) 60px 88px;grid-template-areas:"n time court sets" "kind opp opp del" "st st st st"}
+  .mt-edit .e-kind .mt-kind{font-size:10px;margin:0;line-height:1.2;text-align:center}
+  .mt-edit .e-del{justify-self:end}
+  .mt-edit .e-del{grid-area:del}
+  .mt-edit .e-kind{justify-self:start}
+  .mt-edit .mt-cell.no{width:100%}
+  .mt-edit tr.mt-deleted,.mt-edit tr.mt-confirm{display:block}
+}

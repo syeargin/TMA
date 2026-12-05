@@ -1,5 +1,5 @@
 import { Component, ViewEncapsulation, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { FORMAT_LABELS, ROUNDS, minutesOfDay, nextRound, poolOrder, readTime, timeText, tournamentDays, workList, type Format } from '@shared/matches';
+import { FORMAT_LABELS, ROUNDS, minutesOfDay, nextRound, poolOrder, readMatchNo, readTime, timeText, tournamentDays, workList, type Format } from '@shared/matches';
 import type { AddMatches as AddBody } from '../../core/api.service';
 import { fmt } from '../../core/dates';
 import type { TeamEvent } from '../../core/models';
@@ -51,6 +51,7 @@ const GAPS = [45, 60, 75, 90];
               @for (c of courts(); track c) { <button type="button" class="chip" [attr.aria-pressed]="one().court === c" (click)="setOne('court', c)">{{ c }}</button> }
               <input class="am-in sm" aria-label="Another court" placeholder="Other" [value]="courts().includes(one().court) ? '' : one().court" (change)="setOne('court', $any($event.target).value.trim())">
             </div>
+            <label class="am-label am-no">Match # <span class="muted small">(from the pool sheet, if you have it)</span><input class="am-in sm" inputmode="numeric" [value]="one().no" (input)="setOne('no', $any($event.target).value)" placeholder="2"></label>
             @if (one().kind === 'play') {
               <div class="label">Opponent</div>
               <div class="am-chips" role="group" aria-label="Opponent">
@@ -94,6 +95,7 @@ const GAPS = [45, 60, 75, 90];
             </div>
             <datalist id="am-known">@for (t of teams(); track t) { <option [value]="t"></option> }</datalist>
             <div class="mt-three">
+              <label>Pool<input [value]="pool().name" (input)="setPool('name', $any($event.target).value)" placeholder="7"></label>
               <label>Court<input [value]="pool().court" (input)="setPool('court', $any($event.target).value)" placeholder="6"></label>
               <label>First match<input [value]="pool().first" (change)="setPool('first', readTime($any($event.target).value) || $any($event.target).value)" placeholder="8:00 AM"></label>
               <label>Apart<select [value]="pool().gap" (change)="setPool('gap', +$any($event.target).value)">@for (g of gaps; track g) { <option [value]="g" [selected]="g === pool().gap">{{ g }} min</option> }</select></label>
@@ -127,6 +129,7 @@ const GAPS = [45, 60, 75, 90];
               <label>Next one<select (change)="setRound('gap', +$any($event.target).value)">@for (g of gaps; track g) { <option [value]="g" [selected]="g === round().gap">{{ g }} min later</option> }</select></label>
               <label>Sets<select (change)="setRound('format', +$any($event.target).value)">@for (f of allFormats; track f) { <option [value]="f" [selected]="f === round().format">{{ formatLabel(f) }}</option> }</select></label>
             </div>
+            <label class="am-label am-no">Match # <span class="muted small">(from the bracket sheet, if posted)</span><input class="am-in sm" [value]="round().no" (input)="setRound('no', $any($event.target).value)" placeholder="14"></label>
             <label class="am-label">Opponent <span class="muted small">(if known)</span><input [value]="round().opponent" (input)="setRound('opponent', $any($event.target).value)" [attr.list]="'am-known2'" placeholder="Leave blank until it's known"></label>
             <datalist id="am-known2">@for (t of teams(); track t) { <option [value]="t"></option> }</datalist>
             @if (next()) { <label class="checks" style="flex-direction:row"><input type="checkbox" [checked]="round().ifWin" (change)="setRound('ifWin', $any($event.target).checked)"> If we win, we play the {{ next().toLowerCase() }}</label> }
@@ -170,9 +173,9 @@ export class AddMatches {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly added = signal('');
-  readonly one = signal({ kind: 'play' as 'play' | 'work', time: '', court: '', opponent: '', a: '', b: '' });
-  readonly pool = signal({ size: 4, us: 2, names: [] as string[], court: '', first: '8:00 AM', gap: 60, format: 2 as Format });
-  readonly round = signal({ bracket: 'Gold', name: 'Quarterfinal' as string, court: '', time: '', gap: 60, format: 3 as Format, opponent: '', ifWin: true, ifLose: true });
+  readonly one = signal({ kind: 'play' as 'play' | 'work', time: '', court: '', opponent: '', a: '', b: '', no: '' });
+  readonly pool = signal({ size: 4, us: 2, names: [] as string[], name: '', court: '', first: '8:00 AM', gap: 60, format: 2 as Format });
+  readonly round = signal({ bracket: 'Gold', name: 'Quarterfinal' as string, court: '', time: '', gap: 60, format: 3 as Format, opponent: '', ifWin: true, ifLose: true, no: '' });
 
   readonly doc = computed(() => this.store.matches()[this.event().eid]);
   readonly days = computed(() => tournamentDays(this.event().date, this.event().endDate));
@@ -209,7 +212,7 @@ export class AddMatches {
     this.date.set(d);
     this.error.set(''); this.added.set('');
     const g = this.guess(d);
-    this.one.set({ kind: 'play', time: g.time, court: g.court, opponent: '', a: '', b: '' });
+    this.one.set({ kind: 'play', time: g.time, court: g.court, opponent: '', a: '', b: '', no: '' });
     this.pool.update((p) => ({ ...p, court: p.court || g.court }));
     this.round.update((r) => ({ ...r, court: g.court, time: g.time }));
   }
@@ -225,7 +228,7 @@ export class AddMatches {
     const doc = this.doc();
     return [...new Set([...Object.values(doc?.matches ?? {}).map((m) => m.opponent ?? ''), ...workList(doc).flatMap((w) => w.teams)].map((t) => t.trim()).filter(Boolean))].sort().slice(0, 12);
   });
-  setOne(k: 'kind' | 'time' | 'court' | 'opponent' | 'a' | 'b', v: string) {
+  setOne(k: 'kind' | 'time' | 'court' | 'opponent' | 'a' | 'b' | 'no', v: string) {
     if (k === 'time' && v.trim()) v = readTime(v) || v.trim();
     this.one.update((o) => ({ ...o, [k]: v }));
     this.error.set('');
@@ -235,8 +238,10 @@ export class AddMatches {
     if (o.time && minutesOfDay(o.time) === null) { this.error.set('Use a time like 8:00 AM.'); return; }
     if (o.kind === 'work' && !o.a.trim() && !o.b.trim()) { this.error.set('Enter the teams playing (at least one).'); return; }
     const body: AddBody = { date: this.date() };
-    if (o.kind === 'play') body.play = [{ time: o.time || undefined, court: o.court || undefined, opponent: o.opponent.trim() || undefined, format: this.lastFormat() }];
-    else body.work = [{ time: o.time || undefined, court: o.court || undefined, teams: [o.a.trim(), o.b.trim()] }];
+    const no = o.no.trim() ? readMatchNo(o.no) : null;
+    const num = no ? { matchNo: no.matchNo, ...(no.pool ? { pool: no.pool } : {}) } : {};
+    if (o.kind === 'play') body.play = [{ time: o.time || undefined, court: o.court || undefined, opponent: o.opponent.trim() || undefined, format: this.lastFormat(), ...num }];
+    else body.work = [{ time: o.time || undefined, court: o.court || undefined, teams: [o.a.trim(), o.b.trim()], ...num }];
     this.busy.set(true);
     const ok = await this.store.addMatches(this.event().eid, body, '');
     this.busy.set(false);
@@ -244,7 +249,7 @@ export class AddMatches {
     const what = o.kind === 'play' ? (o.opponent.trim() ? `vs ${o.opponent.trim()}` : 'a match') : `${[o.a, o.b].filter((x) => x.trim()).join(' v ')} (we work)`;
     this.added.set(`Added ${what}${o.time ? ` at ${o.time}` : ''}. Next one:`);
     const t = minutesOfDay(o.time);
-    this.one.set({ kind: 'play', time: t === null ? this.guess(this.date()).time : timeText(t + 60), court: o.court, opponent: '', a: '', b: '' });
+    this.one.set({ kind: 'play', time: t === null ? this.guess(this.date()).time : timeText(t + 60), court: o.court, opponent: '', a: '', b: '', no: '' });
   }
   private lastFormat(): Format {
     const ms = Object.values(this.doc()?.matches ?? {}).filter((m) => m.date === this.date()).sort((a, b) => b.n - a.n);
@@ -254,7 +259,7 @@ export class AddMatches {
   // ----- fill from the pool -----
   readonly seeds = computed(() => Array.from({ length: this.pool().size }, (_, i) => i + 1));
   readonly order = computed(() => poolOrder(this.pool().size));
-  setPool<K extends 'size' | 'us' | 'court' | 'first' | 'gap' | 'format'>(k: K, v: string | number) {
+  setPool<K extends 'size' | 'us' | 'name' | 'court' | 'first' | 'gap' | 'format'>(k: K, v: string | number) {
     this.pool.update((p) => {
       const next = { ...p, [k]: v };
       if (k === 'size' && next.us > next.size) next.us = next.size;
@@ -271,8 +276,8 @@ export class AddMatches {
     return this.order().flatMap((m, i): PR[] => {
       const time = first === null ? '' : timeText(first + i * p.gap);
       const a = this.teamName(m.a), b = this.teamName(m.b);
-      if (m.a === p.us || m.b === p.us) { const opp = this.teamName(m.a === p.us ? m.b : m.a); return [{ time, kind: 'play', text: `vs ${opp}`, note: `match ${i + 1}`, a: opp, b: '', no: i + 1 }]; }
-      if (m.w === p.us) return [{ time, kind: 'work', text: `${a} v ${b}`, note: `match ${i + 1}`, a, b, no: i + 1 }];
+      if (m.a === p.us || m.b === p.us) { const opp = this.teamName(m.a === p.us ? m.b : m.a); return [{ time, kind: 'play', text: `vs ${opp}`, note: `M${i + 1}`, a: opp, b: '', no: i + 1 }]; }
+      if (m.w === p.us) return [{ time, kind: 'work', text: `${a} v ${b}`, note: `M${i + 1}`, a, b, no: i + 1 }];
       return [];
     });
   });
@@ -282,18 +287,19 @@ export class AddMatches {
     const missing = this.seeds().filter((n) => n !== p.us && !(p.names[n - 1] ?? '').trim());
     if (missing.length) { this.error.set(`Enter team ${missing.join(', ')}'s name (it's how the matches are listed).`); return; }
     const court = p.court.trim() || undefined;
+    const pool = p.name.trim() ? { pool: p.name.trim().replace(/^pool\s*/i, '') } : {};
     const rows = this.poolRows();
     const body: AddBody = {
       date: this.date(),
-      play: rows.filter((r) => r.kind === 'play').map((r) => ({ time: r.time, court, opponent: r.a, format: p.format })),
-      work: rows.filter((r) => r.kind === 'work').map((r) => ({ time: r.time, court, matchNo: String(r.no), teams: [r.a, r.b] as [string, string] }))
+      play: rows.filter((r) => r.kind === 'play').map((r) => ({ time: r.time, court, opponent: r.a, format: p.format, matchNo: String(r.no), ...pool })),
+      work: rows.filter((r) => r.kind === 'work').map((r) => ({ time: r.time, court, matchNo: String(r.no), teams: [r.a, r.b] as [string, string], ...pool }))
     };
     await this.submit(body, `Added ${rows.length} pool matches. Ref jobs are filled in.`);
   }
 
   // ----- next round -----
   readonly next = computed(() => nextRound(this.round().name));
-  setRound<K extends 'bracket' | 'name' | 'court' | 'time' | 'gap' | 'format' | 'opponent' | 'ifWin' | 'ifLose'>(k: K, v: string | number | boolean) {
+  setRound<K extends 'bracket' | 'name' | 'court' | 'time' | 'gap' | 'format' | 'opponent' | 'ifWin' | 'ifLose' | 'no'>(k: K, v: string | number | boolean) {
     this.round.update((r) => ({ ...r, [k]: v }));
     this.error.set('');
   }
@@ -315,7 +321,7 @@ export class AddMatches {
     const court = r.court.trim() || undefined;
     const body: AddBody = {
       date: this.date(),
-      play: [{ time: r.time || undefined, court, opponent: r.opponent.trim() || undefined, format: r.format, round: this.label(r.name) },
+      play: [{ time: r.time || undefined, court, opponent: r.opponent.trim() || undefined, format: r.format, round: this.label(r.name), ...(r.no.trim() ? { matchNo: readMatchNo(r.no).matchNo } : {}) },
         ...(rows.some((x) => x.note === 'if we win') ? [{ time: rows[1].time || undefined, court, format: r.format, round: this.label(this.next()), ifWe: 'win' as const, after: '#0' }] : [])],
       work: r.ifLose ? [{ time: rows.at(-1)!.time || undefined, court, round: this.label(r.name), ifWe: 'lose' as const, after: '#0', teams: ['', ''] as [string, string] }] : []
     };

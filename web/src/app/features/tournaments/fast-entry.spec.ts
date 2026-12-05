@@ -24,6 +24,8 @@ function fakeStore(doc: MatchDoc = {}) {
     playerName: () => '',
     travelOf: () => null,
     addMatches: vi.fn(() => Promise.resolve(true)),
+    deleteMatch: vi.fn(() => Promise.resolve(true)),
+    deleteWork: vi.fn(() => Promise.resolve(true)),
     saveMatchSchedule: vi.fn(() => Promise.resolve(true)),
     saveWorkQuiet: vi.fn(() => Promise.resolve(true)),
     clearMatch: vi.fn(() => Promise.resolve(true)),
@@ -70,7 +72,7 @@ describe('adding matches quickly', () => {
 
   it('fills a 4-team pool: the matches we play and work, timed an hour apart', async () => {
     const { store, c } = sheet({}, 'pool');
-    c.setPool('court', '6');
+    c.setPool('court', '6'); c.setPool('name', 'Pool 7');
     ['Lakeside 13 Gold', '', 'Coastal 13 Red', 'Metro 13 Black'].forEach((n, i) => { if (n) c.setName(i + 1, n); });
     expect(c.poolRows().map((r) => `${r.time} ${r.kind} ${r.text}`)).toEqual([
       '8:00 AM work Lakeside 13 Gold v Coastal 13 Red', '9:00 AM play vs Metro 13 Black', '11:00 AM play vs Coastal 13 Red', '1:00 PM play vs Lakeside 13 Gold'
@@ -79,11 +81,11 @@ describe('adding matches quickly', () => {
     expect(store.addMatches).toHaveBeenCalledWith('wc', {
       date: '2026-12-12',
       play: [
-        { time: '9:00 AM', court: '6', opponent: 'Metro 13 Black', format: 2 },
-        { time: '11:00 AM', court: '6', opponent: 'Coastal 13 Red', format: 2 },
-        { time: '1:00 PM', court: '6', opponent: 'Lakeside 13 Gold', format: 2 }
+        { time: '9:00 AM', court: '6', opponent: 'Metro 13 Black', format: 2, matchNo: '2', pool: '7' },
+        { time: '11:00 AM', court: '6', opponent: 'Coastal 13 Red', format: 2, matchNo: '4', pool: '7' },
+        { time: '1:00 PM', court: '6', opponent: 'Lakeside 13 Gold', format: 2, matchNo: '6', pool: '7' }
       ],
-      work: [{ time: '8:00 AM', court: '6', matchNo: '1', teams: ['Lakeside 13 Gold', 'Coastal 13 Red'] }]
+      work: [{ time: '8:00 AM', court: '6', matchNo: '1', teams: ['Lakeside 13 Gold', 'Coastal 13 Red'], pool: '7' }]
     }, expect.stringContaining('4 pool matches'));
   });
 
@@ -166,5 +168,76 @@ describe('typing into the Matches table', () => {
     expect(text).toContain('If we win the Gold Quarterfinal');
     expect(text).toContain("Didn't happen");
     expect(el.querySelectorAll('tr.mt-gone').length).toBe(1);
+  });
+});
+
+describe('match numbers and deleting', () => {
+  const day = '2026-12-12';
+  const doc: MatchDoc = {
+    matches: {
+      [`${day}-1`]: { date: day, n: 1, time: '9:00 AM', opponent: 'Metro 13 Black', matchNo: '2', pool: '7', format: 2, sets: [], result: '', updatedAt: 'a' },
+      [`${day}-2`]: { date: day, n: 2, time: '11:00 AM', opponent: 'Coastal 13 Red', matchNo: '4', pool: '7', format: 2, sets: [{ us: 25, them: 20 }, { us: 25, them: 22 }], result: 'W', updatedAt: 'b' },
+      [`${day}-3`]: { date: day, n: 3, time: '1:00 PM', opponent: 'Lakeside 13 Gold', matchNo: '4', pool: '7', format: 2, sets: [], result: '', updatedAt: 'c' }
+    },
+    work: { w1: { id: 'w1', date: day, time: '8:00 AM', matchNo: '1', pool: '7', teams: ['Lakeside 13 Gold', 'Coastal 13 Red'], group: 'A' } }
+  };
+  function table() {
+    const store = fakeStore(doc);
+    const f = TestBed.createComponent(Matches);
+    f.componentRef.setInput('event', event);
+    f.detectChanges();
+    return { store, f, c: f.componentInstance, el: f.nativeElement as HTMLElement };
+  }
+  const input = (v: string) => ({ target: Object.assign(document.createElement('input'), { value: v }) }) as unknown as Event;
+
+  it('shows the pool sheet number on every row and flags a number used twice', async () => {
+    const { f, el, c } = table();
+    await settle(); f.detectChanges();
+    const nos = [...el.querySelectorAll('.mt-table:not(.mt-edit) tbody tr')].slice(0, 4).map((tr) => tr.querySelector('.mt-no')?.textContent?.trim());
+    expect(nos).toEqual(['M1', 'M2', 'M4', 'M4']);
+    expect([...c.dupes()[day]].sort()).toEqual([`${day}-2`, `${day}-3`]);
+  });
+
+  it('reads “P8 6” as pool and number when typed into the table', async () => {
+    const { store, c } = table();
+    const rows = c.view().days[0].rows;
+    c.toggleEdit(day, rows);
+    const r3 = c.editRows(day, rows).find((x) => x.key === `${day}-3`)!;
+    await c.cellPlay(day, r3.row!, 'matchNo', input('P8 6'), r3.guess);
+    expect(store.saveMatchSchedule).toHaveBeenCalledWith('wc', `${day}-3`, { matchNo: '6', pool: '8' });
+  });
+
+  it('deletes after 10 seconds unless undone, and asks first when the match has a score', async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, c } = table();
+      const rows = c.view().days[0].rows;
+      c.toggleEdit(day, rows);
+      const list = c.editRows(day, rows);
+      const plain = list.find((x) => x.key === `${day}-3`)!;
+      c.askDelete(plain, day);
+      expect(c.pendingDel()[plain.key].label).toContain('vs Lakeside 13 Gold');
+      c.undoDelete(plain.key);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(store.deleteMatch).not.toHaveBeenCalled();
+      c.askDelete(plain, day);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(store.deleteMatch).toHaveBeenCalledWith('wc', `${day}-3`, 'keep');
+      const scored = list.find((x) => x.key === `${day}-2`)!;
+      c.askDelete(scored, day);
+      expect(c.confirmDel()?.text).toMatch(/has a score/);
+      expect(c.pendingDel()[scored.key]).toBeUndefined();
+      c.queueDelete(scored, day, 'keep');
+      // Done goes through at once.
+      c.toggleEdit(day, rows);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.deleteMatch).toHaveBeenCalledWith('wc', `${day}-2`, 'keep');
+      const w = list.find((x) => x.key === 'w1')!;
+      c.toggleEdit(day, rows);
+      c.queueDelete(w, day, 'keep');
+      c.ngOnDestroy();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.deleteWork).toHaveBeenCalledWith('wc', 'w1');
+    } finally { vi.useRealTimers(); }
   });
 });
