@@ -46,11 +46,11 @@ const enc = encodeURIComponent;
 const withHistory = (v: FeedView): FeedView => ({ ...v, version: v.version ?? 0, rules: v.rules ?? null, history: v.history ?? [] });
 
 /** The Teem Hub REST API. Every method resolves with the response body or throws an ApiError. */
-export type MatchSchedule = { time?: string; court?: string; opponent?: string; format?: 2 | 3 | 5 };
-type Planned = { round?: string; ifWe?: 'win' | 'lose'; after?: string };
+export type MatchSchedule = { time?: string; court?: string; opponent?: string; matchNo?: string; pool?: string; format?: 2 | 3 | 5 };
+type Planned = { round?: string; ifWe?: 'win' | 'lose'; after?: string; pool?: string };
 export type AddMatches = {
   date: string;
-  play?: ({ time?: string; court?: string; opponent?: string; format?: 2 | 3 | 5 } & Planned)[];
+  play?: ({ time?: string; court?: string; opponent?: string; matchNo?: string; format?: 2 | 3 | 5 } & Planned)[];
   work?: ({ time?: string; court?: string; matchNo?: string; teams?: [string, string] } & Planned)[];
 };
 
@@ -186,11 +186,13 @@ export class ApiService {
   saveMatch(teamId: string, eid: string, mid: string, m: { time?: string; court?: string; opponent?: string; format: number; sets: { us: number; them: number }[]; result: string }) { return this.call<{ match: Match }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}`, m); }
   clearMatch(teamId: string, eid: string, mid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}`); }
   /** Matches the team works (refs): add ('new') or change, remove, and set or rotate its ref jobs. */
-  saveWork(teamId: string, eid: string, wid: string, w: { date: string; teams: [string, string]; time?: string; court?: string; matchNo?: string; group?: WorkGroup | null }) { return this.call<{ work: WorkMatch }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}`, w); }
+  saveWork(teamId: string, eid: string, wid: string, w: { date: string; teams: [string, string]; time?: string; court?: string; matchNo?: string; pool?: string; group?: WorkGroup | null }) { return this.call<{ work: WorkMatch }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}`, w); }
   deleteWork(teamId: string, eid: string, wid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}`); }
   saveWorkJobs(teamId: string, eid: string, wid: string, v: { jobs: RefAssign } | { rotate: true }) { return this.call<{ work: WorkMatch }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}/jobs`, v); }
   /** Time, court, opponent or sets format typed into the Matches table; the score stays. */
   saveMatchSchedule(teamId: string, eid: string, mid: string, m: MatchSchedule) { return this.call<{ match: Match }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}/schedule`, m); }
+  /** Deletes a match we play and its row; later rows move up. Rows waiting on it are kept as plain rows or deleted too. */
+  deleteMatch(teamId: string, eid: string, mid: string, dependents: 'keep' | 'delete') { return this.call<{ deleted: number; deletedWork: number }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}/delete`, { dependents }); }
   /** Several matches at once: quick add, fill from the pool, the next round. */
   addMatches(teamId: string, eid: string, b: AddMatches) { return this.call<{ matches: Match[]; work: WorkMatch[] }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/bulk`, b); }
   setMatchSlots(teamId: string, eid: string, date: string, slots: number) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matchslots`, { date, slots }); }

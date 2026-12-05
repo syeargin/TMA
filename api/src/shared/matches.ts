@@ -18,6 +18,8 @@ export type SetScore = { us: number; them: number };
 export type Match = {
   date: string; n: number;
   time?: string; court?: string; opponent?: string;
+  /** Its number on the pool or bracket sheet (see Numbered). */
+  matchNo?: string;
   format: Format;
   sets: SetScore[];
   /** Win or loss. The site fills it in from the sets; staff can change it. */
@@ -28,7 +30,12 @@ export type Match = {
  * Bracket play (fast match entry): a label like "Gold Semifinal", and a row that only happens if we
  * win (or lose) another match. Once that match has a result, the row that didn't happen drops off.
  */
-export type Planned = { round?: string; ifWe?: "win" | "lose"; after?: string };
+export type Planned = { round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string };
+/**
+ * A match's number on the tournament's sheet ("2", or "154" in a bracket), and its pool ("7") when a
+ * day has more than one. Text, as the tournament writes it. Rows without one show no number.
+ */
+export type Numbered = { matchNo?: string; pool?: string };
 /** A match the team works (refs) instead of plays: two other teams, and which of our ref groups is on duty. */
 export type RefSet = "s1" | "s2" | "s3";
 export type RefAssign = Record<string, Partial<Record<RefSet, string>>>;
@@ -318,4 +325,49 @@ export function nextRound(round: string): string {
   const i = ROUNDS.findIndex((r) => r.toLowerCase() === round.trim().toLowerCase());
   if (i === ROUNDS.length - 1) return "";
   return i < 0 ? "Next round" : i < 2 ? "Quarterfinal" : ROUNDS[i + 1];
+}
+
+/** "M2", or "P7 · M2" when the day has more than one pool; "" without a number. */
+export function matchLabel(x: Numbered, showPool = false): string {
+  const no = (x.matchNo ?? "").trim();
+  if (!no) return "";
+  const pool = (x.pool ?? "").trim();
+  return showPool && pool ? `P${pool} · M${no}` : `M${no}`;
+}
+
+/** The day uses more than one pool, so labels carry the pool. */
+export function poolsOn(doc: MatchDoc | undefined, date: string): string[] {
+  const all = [...Object.values(doc?.matches ?? {}), ...Object.values(doc?.work ?? {})].filter((m) => m.date === date && m.pool?.trim());
+  return [...new Set(all.map((m) => m.pool!.trim()))];
+}
+
+/** Rows (match ids and work ids) that share a pool and number with another row that day: almost always a typo. */
+export function duplicateNumbers(doc: MatchDoc | undefined, date: string): Set<string> {
+  const seen = new Map<string, string[]>();
+  const add = (id: string, x: Numbered & { date: string }) => {
+    const no = (x.matchNo ?? "").trim().toLowerCase();
+    if (x.date !== date || !no) return;
+    const k = `${(x.pool ?? "").trim().toLowerCase()}#${no}`;
+    seen.set(k, [...(seen.get(k) ?? []), id]);
+  };
+  for (const [id, m] of Object.entries(doc?.matches ?? {})) add(id, m);
+  for (const w of Object.values(doc?.work ?? {})) add(w.id, w);
+  return new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
+}
+
+/** Sort key for a match number: numbers in number order ("2" before "10"), anything else after. */
+export function numberKey(no?: string): number {
+  const n = parseInt((no ?? "").replace(/\D+/g, ""), 10);
+  return Number.isFinite(n) ? n : 1e6;
+}
+
+/**
+ * "P7 M2", "7-2", "7 · 2" (pool and number) or "M2", "2", "154" (number only) as typed into the table.
+ * pool is undefined when only a number was typed.
+ */
+export function readMatchNo(input: string): { matchNo: string; pool?: string } {
+  const t = input.trim();
+  const both = /^p(?:ool)?\s*([\w]+)\s*[-·.,/\s]\s*m?\s*([\w-]+)$/i.exec(t) ?? /^(\d+)\s*[-·./]\s*m?\s*(\d+)$/i.exec(t);
+  if (both) return { pool: both[1], matchNo: both[2] };
+  return { matchNo: t.replace(/^m(?:atch)?\s*#?\s*(?=\w)/i, "") };
 }

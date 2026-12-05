@@ -1,5 +1,5 @@
-import { Component, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
-import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, matchProblem, minutesOfDay, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
+import { Component, OnDestroy, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
+import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, duplicateNumbers, matchLabel, matchProblem, minutesOfDay, numberKey, poolsOn, readMatchNo, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
 import { AddMatches } from './add-matches';
 import { fmt, fmtRange } from '../../core/dates';
 import type { TeamEvent } from '../../core/models';
@@ -9,6 +9,7 @@ import { RouterLink } from '@angular/router';
 import { Sheet } from '../../shared/sheet';
 import { ShareResults, tournamentShare, type ShareCard } from '../stats/share-results';
 
+const fmtIso = (d: Date) => d.toISOString().slice(0, 10);
 type DayRow = { n: number; id: string; match: Match | null; dropped?: boolean };
 type Draft = { eid: string; id: string; date: string; n: number; time: string; court: string; opponent: string; format: Format; sets: { us: string; them: string }[]; result: Result | '' };
 const MAX_SETS = 5;
@@ -84,27 +85,39 @@ const MAX_SETS = 5;
         </div>
         <div class="card-b">
           @if (editing() === d.date) {
-          <p class="hint" style="margin:0 0 8px">Type straight into the rows; each one saves as you leave it. <b>Enter</b> moves down. Grey times and courts are guesses from the row above. Type “Team v Team” as the opponent for a match we work.</p>
+          <p class="hint" style="margin:0 0 8px">Type straight into the rows; each one saves as you leave it. <b>Enter</b> moves down. Grey times and courts are guesses from the row above. <b>Match #</b> is the number on the pool sheet (“P7 2” sets the pool too). Type “Team v Team” as the opponent for a match we work.</p>
           <div class="table-wrap">
             <table class="mt-table mt-edit">
-              <thead><tr><th>#</th><th>Time</th><th>Court</th><th>Kind</th><th>Opponent</th><th>Sets</th><th><span class="sr-only">Saved</span></th></tr></thead>
+              <thead><tr><th>Match #</th><th>Time</th><th>Court</th><th>Kind</th><th>Opponent</th><th>Sets</th><th><span class="sr-only">Saved</span></th><th><span class="sr-only">Delete</span></th></tr></thead>
               <tbody>
                 @for (x of editRows(d.date, d.rows); track x.key; let i = $index) {
-                  @if (x.work; as w) {
+                  @if (pendingDel()[x.key]; as p) {
+                    <tr class="mt-deleted"><td colspan="8"><span class="muted">Deleted · {{ p.label }}</span><button class="link-btn small" style="margin-left:10px" type="button" (click)="undoDelete(x.key)">Undo</button></td></tr>
+                  } @else if (confirmDel()?.key === x.key) {
+                    <tr class="mt-confirm"><td colspan="8">
+                      <div class="row" style="gap:10px;flex-wrap:wrap"><span class="grow small" role="alert">{{ confirmDel()!.text }}</span>
+                        @if (confirmDel()!.deps) {
+                          <button class="btn sm danger" type="button" (click)="queueDelete(x, d.date, 'delete')">Delete all {{ confirmDel()!.deps + 1 }}</button>
+                          <button class="btn sm" type="button" (click)="queueDelete(x, d.date, 'keep')">Delete just this one</button>
+                        } @else { <button class="btn sm danger" type="button" (click)="queueDelete(x, d.date, 'keep')">Delete</button> }
+                        <button class="btn sm ghost" type="button" (click)="confirmDel.set(null)">Cancel</button></div>
+                    </td></tr>
+                  } @else if (x.work; as w) {
                     <tr class="mt-work">
-                      <td class="muted tn e-n">{{ w.matchNo || '' }}</td>
+                      <td class="e-n">@if (w.pool && multiPool()[d.date]) { <span class="mt-pool">P{{ w.pool }}</span> }<input class="mt-cell no" [class.dup]="dupes()[d.date]?.has(w.id)" [attr.data-cell]="d.date + ':' + i + ':no'" [value]="w.matchNo ?? ''" aria-label="Match number" [disabled]="!canWork()" (change)="cellWork(w, 'matchNo', $event)" (keydown.enter)="down($event, d.date, i, 'no', d.rows.length)"></td>
                       <td class="e-time"><input class="mt-cell tn" [attr.data-cell]="d.date + ':' + i + ':time'" [value]="w.time ?? ''" [placeholder]="x.guess.time" aria-label="Time" [disabled]="!canWork()" (change)="cellWork(w, 'time', $event)" (keydown.enter)="down($event, d.date, i, 'time', d.rows.length)"></td>
                       <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="w.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" [disabled]="!canWork()" (change)="cellWork(w, 'court', $event)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
                       <td class="e-kind"><span class="mt-kind work">We work</span></td>
                       <td class="e-opp"><input class="mt-cell" [attr.data-cell]="d.date + ':' + i + ':opp'" [value]="teamsOf(w)" placeholder="Team v Team" aria-label="Teams playing" [attr.list]="'mt-teams-e'" [disabled]="!canWork()" (change)="cellWork(w, 'teams', $event)" (keydown.enter)="down($event, d.date, i, 'opp', d.rows.length)">
                         @if (w.round || w.ifWe) { <div class="mt-meta2">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }@if (w.ifWe) { <span class="mt-if">{{ ifText(w) }}</span> }</div> }</td>
                       <td class="e-sets"></td>
-                      <td class="mt-state small e-st">{{ cellState()[w.id] ?? '' }}</td>
+                      <td class="mt-state small e-st" [class.warn]="dupes()[d.date]?.has(w.id)">{{ dupes()[d.date]?.has(w.id) ? 'Same match # as another row' : cellState()[w.id] ?? '' }}</td>
+                      <td class="e-del">@if (canWork()) { <button class="mt-del" type="button" aria-label="Delete this match" title="Delete" (click)="askDelete(x, d.date)">✕</button> }</td>
                     </tr>
                   } @else {
                     @let r = x.row!;
                     <tr [class.mt-gone]="r.dropped">
-                      <td class="muted tn e-n">{{ r.n }}</td>
+                      <td class="e-n">@if (r.match?.pool && multiPool()[d.date]) { <span class="mt-pool">P{{ r.match!.pool }}</span> }<input class="mt-cell no" [class.dup]="dupes()[d.date]?.has(r.id)" [attr.data-cell]="d.date + ':' + i + ':no'" [value]="r.match?.matchNo ?? ''" aria-label="Match number" (change)="cellPlay(d.date, r, 'matchNo', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'no', d.rows.length)"></td>
                       <td class="e-time"><input class="mt-cell tn" [attr.data-cell]="d.date + ':' + i + ':time'" [value]="r.match?.time ?? ''" [placeholder]="x.guess.time" aria-label="Time" (change)="cellPlay(d.date, r, 'time', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'time', d.rows.length)"></td>
                       <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="r.match?.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" (change)="cellPlay(d.date, r, 'court', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
                       <td class="e-kind"><span class="mt-kind">We play</span></td>
@@ -113,7 +126,8 @@ const MAX_SETS = 5;
                       <td class="e-sets"><select class="mt-cell sm" aria-label="Number of sets" [disabled]="!!r.match?.sets?.length" (change)="cellPlay(d.date, r, 'format', $event, x.guess)">
                         @for (o of formats; track o) { <option [value]="o" [selected]="(r.match?.format ?? lastFormatOf(d.date)) === o">{{ formatLabel(o) }}</option> }
                       </select></td>
-                      <td class="mt-state small e-st">{{ cellState()[r.id] ?? '' }}</td>
+                      <td class="mt-state small e-st" [class.warn]="dupes()[d.date]?.has(r.id)">{{ dupes()[d.date]?.has(r.id) ? 'Same match # as another row' : cellState()[r.id] ?? '' }}</td>
+                      <td class="e-del">@if (staff() && r.match) { <button class="mt-del" type="button" aria-label="Delete this match" title="Delete" (click)="askDelete(x, d.date)">✕</button> }</td>
                     </tr>
                   }
                 }
@@ -137,7 +151,7 @@ const MAX_SETS = 5;
                 @for (x of merged(d.date, d.rows); track x.key) {
                   @if (x.work; as w) {
                     <tr class="mt-work" [class.mt-gone]="isDropped(w)">
-                      <td class="muted tn c-n">{{ w.matchNo || '' }}</td>
+                      <td class="tn c-n mt-no">{{ label(w, d.date) }}</td>
                       <td class="tn c-hide">@if (w.time) { {{ w.time }} } @else { <span class="muted">TBD</span> }</td>
                       <td class="c-hide">@if (w.court) { Ct {{ w.court }} } @else { <span class="muted">–</span> }</td>
                       <td class="c-opp">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
@@ -152,7 +166,7 @@ const MAX_SETS = 5;
                   } @else {
                   @let r = x.row!;
                   <tr [class.mt-next]="nextRow()?.id === r.id" [class.mt-gone]="r.dropped">
-                    <td class="muted tn c-n">{{ r.n }}</td>
+                    <td class="tn c-n mt-no">{{ label(r.match, d.date) }}</td>
                     <td class="tn c-hide">@if (r.match?.time) { {{ r.match!.time }} } @else { <span class="muted">TBD</span> }</td>
                     <td class="c-hide">@if (r.match?.court) { Ct {{ r.match!.court }} } @else { <span class="muted">–</span> }</td>
                     <td class="c-opp">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
@@ -317,7 +331,7 @@ const MAX_SETS = 5;
     <th-share-results [open]="shareOpen()" (closed)="shareOpen.set(false)" [card]="shareCard()" />
   `
 })
-export class Matches {
+export class Matches implements OnDestroy {
   readonly event = input.required<TeamEvent>();
   readonly store = inject(TeamStore);
   readonly formats = FORMATS;
@@ -444,12 +458,13 @@ export class Matches {
   readonly knownTeams = computed(() => [...new Set([...Object.values(this.doc()?.matches ?? {}).map((m) => m.opponent ?? ''), ...this.works().flatMap((w) => w.teams)].map((t) => t.trim()).filter(Boolean))].sort());
   /** One day's rows, playing and working, in time order (rows without a time keep their place). */
   merged(date: string, rows: DayRow[]) {
-    const key = (t: string | undefined, i: number) => minutesOfDay(t) ?? 10000 + i;
+    // By time, then the sheet's match number; rows without a time keep their place at the end.
+    const key = (t: string | undefined, i: number, no?: string) => (minutesOfDay(t) ?? 10000 + i) + Math.min(numberKey(no), 999) / 1000;
     // A row that didn't happen ("if we win" after a loss) is shown to staff, faded; families don't see it.
     const show = this.staff() || this.canScore();
     const out = [
-      ...rows.filter((r) => show || !r.dropped).map((r, i) => ({ key: r.id, k: key(r.match?.time, i), row: r as DayRow | null, work: null as WorkMatch | null })),
-      ...this.works().filter((w) => w.date === date && (show || !this.isDropped(w))).map((w, i) => ({ key: w.id, k: key(w.time, i + 0.5), row: null, work: w }))
+      ...rows.filter((r) => show || !r.dropped).map((r, i) => ({ key: r.id, k: key(r.match?.time, i, r.match?.matchNo), row: r as DayRow | null, work: null as WorkMatch | null })),
+      ...this.works().filter((w) => w.date === date && (show || !this.isDropped(w))).map((w, i) => ({ key: w.id, k: key(w.time, i + 0.5, w.matchNo), row: null, work: w }))
     ];
     return out.sort((a, b) => a.k - b.k);
   }
@@ -469,7 +484,7 @@ export class Matches {
   readonly hub = signal<{ date: string; mode: 'one' | 'pool' | 'round' } | null>(null);
   openHub(date: string, mode: 'one' | 'pool' | 'round') { this.hub.set({ date, mode }); }
   toggleEdit(date: string, rows: DayRow[]) {
-    if (this.editing() === date) { this.editing.set(null); return; }
+    if (this.editing() === date) { this.flushDeletes(); this.editing.set(null); return; }
     this.editOrder.set(this.merged(date, rows).map((x) => x.key));
     this.cellState.set({});
     this.editing.set(date);
@@ -492,7 +507,7 @@ export class Matches {
   }
   lastFormatOf(date: string) { return this.lastFormat(date); }
   private mark(id: string, v: string) { this.cellState.update((s) => ({ ...s, [id]: v })); }
-  async cellPlay(date: string, r: DayRow, field: 'time' | 'court' | 'opponent' | 'format', ev: Event, guess: { time: string; court: string }) {
+  async cellPlay(date: string, r: DayRow, field: 'time' | 'court' | 'opponent' | 'format' | 'matchNo', ev: Event, guess: { time: string; court: string }) {
     const el = ev.target as HTMLInputElement;
     let v = el.value.trim();
     if (field === 'time' && v) {
@@ -512,6 +527,13 @@ export class Matches {
       return;
     }
     const body: Record<string, string | number> = { [field]: field === 'format' ? Number(v) : v };
+    if (field === 'matchNo') {
+      const n = readMatchNo(v);
+      body['matchNo'] = n.matchNo;
+      if (n.pool !== undefined) body['pool'] = n.pool;
+      if (r.match && (r.match.matchNo ?? '') === n.matchNo && (n.pool === undefined || (r.match.pool ?? '') === n.pool)) { el.value = n.matchNo; return; }
+      el.value = n.matchNo;
+    }
     if (!r.match) {
       // A new row takes the guessed time and court unless they were typed.
       if (field !== 'time' && guess.time) body['time'] = guess.time;
@@ -523,7 +545,7 @@ export class Matches {
     const ok = await this.store.saveMatchSchedule(this.event().eid, r.id, body);
     this.mark(r.id, ok ? '✓ Saved' : 'Not saved');
   }
-  async cellWork(w: WorkMatch, field: 'time' | 'court' | 'teams', ev: Event) {
+  async cellWork(w: WorkMatch, field: 'time' | 'court' | 'teams' | 'matchNo', ev: Event) {
     const el = ev.target as HTMLInputElement;
     let v = el.value.trim();
     if (field === 'time' && v) {
@@ -533,11 +555,14 @@ export class Matches {
     }
     const parts = /^(.+?)\s+v(?:s)?\.?\s+(.+)$/i.exec(v);
     const teams: [string, string] = field === 'teams' ? (parts ? [parts[1].trim(), parts[2].trim()] : [v, '']) : w.teams;
+    const no = field === 'matchNo' ? readMatchNo(v) : null;
+    if (no) el.value = no.matchNo;
     if (field === 'teams' && !teams[0] && !teams[1] && !w.round && !w.ifWe) { this.mark(w.id, 'Enter the teams'); return; }
     this.mark(w.id, 'Saving…');
     const ok = await this.store.saveWorkQuiet(this.event().eid, w.id, {
       date: w.date, teams,
-      time: (field === 'time' ? v : w.time) || undefined, court: (field === 'court' ? v : w.court) || undefined, matchNo: w.matchNo || undefined
+      time: (field === 'time' ? v : w.time) || undefined, court: (field === 'court' ? v : w.court) || undefined,
+      matchNo: (no ? no.matchNo : w.matchNo) || undefined, ...(no?.pool !== undefined ? { pool: no.pool } : {})
     });
     this.mark(w.id, ok ? '✓ Saved' : 'Not saved');
   }
@@ -554,6 +579,68 @@ export class Matches {
     }
     next?.focus();
   }
+  // ----- match numbers -----
+  /** Days that use more than one pool: their labels carry the pool ("P7 · M2"). */
+  readonly multiPool = computed(() => Object.fromEntries(this.days().map((d) => [d, poolsOn(this.doc(), d).length > 1])));
+  readonly dupes = computed(() => Object.fromEntries(this.days().map((d) => [d, duplicateNumbers(this.doc(), d)])));
+  label(x: { matchNo?: string; pool?: string } | null | undefined, date: string) { return x ? matchLabel(x, this.multiPool()[date]) : ''; }
+
+  // ----- deleting a row (with Undo) -----
+  /** Deletes waiting 10 seconds for Undo, by row key. */
+  readonly pendingDel = signal<Record<string, { label: string }>>({});
+  /** A delete that needs a word first: it has a score, other rows wait on it, or families have its ref jobs. */
+  readonly confirmDel = signal<{ key: string; text: string; deps: number } | null>(null);
+  private readonly timers = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private rowName(x: { row: DayRow | null; work: WorkMatch | null }) {
+    if (x.work) return `${this.label(x.work, x.work.date) || 'Work'} · ${this.teamsOf(x.work) || 'teams TBD'}`;
+    const m = x.row?.match;
+    return [this.label(m, m?.date ?? ''), m?.round, m?.opponent ? `vs ${m.opponent}` : '', m?.time].filter(Boolean).join(' · ') || `Row ${x.row?.n}`;
+  }
+  askDelete(x: { key: string; row: DayRow | null; work: WorkMatch | null }, date: string) {
+    const notes: string[] = [];
+    let deps = 0;
+    if (x.row?.match) {
+      const id = x.row.id;
+      deps = Object.values(this.doc()?.matches ?? {}).filter((m) => m.after === id).length + this.works().filter((w) => w.after === id).length;
+      if (x.row.match.result) notes.push('This match has a score and counts in the season stats.');
+      if (deps) notes.push(`${deps === 1 ? '1 row waits' : `${deps} rows wait`} on this match (“if we win / lose”).`);
+    }
+    if (x.work && Object.keys(x.work.jobs ?? {}).length && this.event().date <= fmtIso(new Date(Date.now() + 7 * 86400000))) notes.push('Families may already have their ref jobs for it in the tournament packet.');
+    if (notes.length) { this.confirmDel.set({ key: x.key, text: notes.join(' '), deps }); return; }
+    this.queueDelete(x, date, 'keep');
+  }
+  queueDelete(x: { key: string; row: DayRow | null; work: WorkMatch | null }, date: string, dependents: 'keep' | 'delete') {
+    this.confirmDel.set(null);
+    const eid = this.event().eid;
+    // The row is found again when the delete runs: earlier deletes may have moved it up.
+    const m = x.row?.match;
+    const finger = m ? { date: m.date, updatedAt: m.updatedAt, opponent: m.opponent, time: m.time } : null;
+    const wid = x.work?.id;
+    const run = async () => {
+      this.timers.delete(x.key);
+      if (wid) { await this.store.deleteWork(eid, wid); }
+      else if (finger) {
+        const id = Object.entries(this.doc()?.matches ?? {}).find(([, y]) => y.date === finger.date && y.updatedAt === finger.updatedAt && y.opponent === finger.opponent && y.time === finger.time)?.[0];
+        if (id) await this.store.deleteMatch(eid, id, dependents);
+      }
+      this.pendingDel.update((p) => { const { [x.key]: _, ...rest } = p; return rest; });
+      if (this.editing() === date) this.editOrder.set(this.merged(date, this.view().days.find((d) => d.date === date)?.rows ?? []).map((y) => y.key));
+    };
+    this.pendingDel.update((p) => ({ ...p, [x.key]: { label: this.rowName(x) } }));
+    const timer = setTimeout(() => { this.queue = this.queue.then(run); }, 10_000);
+    this.timers.set(x.key, { timer, run });
+  }
+  undoDelete(key: string) {
+    const t = this.timers.get(key);
+    if (t) clearTimeout(t.timer);
+    this.timers.delete(key);
+    this.pendingDel.update((p) => { const { [key]: _, ...rest } = p; return rest; });
+  }
+  /** Done, or leaving the page: deletes waiting for Undo go through now. */
+  private flushDeletes() { for (const [, t] of this.timers) { clearTimeout(t.timer); this.queue = this.queue.then(t.run); } }
+  ngOnDestroy() { this.flushDeletes(); }
+
   addRows(date: string, rows: number, k: number) { void this.store.setMatchSlots(this.event().eid, date, Math.min(this.maxSlots, rows + k), k === 1 ? 'Row added' : 'Rows added'); }
   playRows(date: string) { return this.view().days.find((d) => d.date === date)?.rows.length ?? 0; }
 

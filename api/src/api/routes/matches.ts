@@ -12,7 +12,7 @@ import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
 import { MATCH_ID, MAX_SLOTS, REF_JOBS, matchId, matchProblem, minutesOfDay, nextGroup, onDuty, rotateJobs, slotsFor, suggestedResult, tournamentDays, workList, type Match, type MatchDoc, type RefAssign, type WorkGroup, type WorkMatch } from "../../shared/matches.js";
 import { loadAccess, type TeamAccess } from "../context.js";
-import { badRequest, forbidden, json, notFound, parseBody } from "../http.js";
+import { badRequest, conflict, forbidden, json, notFound, parseBody } from "../http.js";
 import type { Router } from "../router.js";
 import { checkId, getItem, newId, now, optStr, queryAll, str } from "../util.js";
 
@@ -27,19 +27,22 @@ const planned = {
   round: optStr(40),
   ifWe: z.enum(["win", "lose"]).optional(),
   /** The match it waits on: "<date>-<n>", or in a bulk add "#<i>" for the i-th match being added. */
-  after: z.string().regex(/^(\d{4}-\d{2}-\d{2}-\d{1,2}|#\d{1,2})$/).optional()
+  after: z.string().regex(/^(\d{4}-\d{2}-\d{2}-\d{1,2}|#\d{1,2})$/).optional(),
+  pool: optStr(20)
 };
 /** Time, court, opponent and sets format only: the score is left as it is. */
-const scheduleSchema = z.object({ time: z.string().max(20).optional(), court: z.string().max(40).optional(), opponent: z.string().max(80).optional(), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).optional() }).strict();
+const scheduleSchema = z.object({ time: z.string().max(20).optional(), court: z.string().max(40).optional(), opponent: z.string().max(80).optional(), matchNo: z.string().max(20).optional(), pool: z.string().max(20).optional(), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).optional() }).strict();
 const bulkSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  play: z.array(z.object({ time: optStr(20), court: optStr(40), opponent: optStr(80), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).default(3), ...planned }).strict()).max(MAX_SLOTS).default([]),
+  play: z.array(z.object({ time: optStr(20), court: optStr(40), opponent: optStr(80), matchNo: optStr(20), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).default(3), ...planned }).strict()).max(MAX_SLOTS).default([]),
   work: z.array(z.object({ time: optStr(20), court: optStr(40), matchNo: optStr(20), teams: z.tuple([str(80), str(80)]).default(["", ""]), ...planned }).strict()).max(20).default([])
 }).strict().refine((b) => b.play.length + b.work.length > 0, "Nothing to add.");
 const slotsSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slots: z.number().int().min(1).max(MAX_SLOTS) }).strict();
 const workSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: optStr(20), court: optStr(40), matchNo: optStr(20),
+  /** Left out: kept as it was. */
+  pool: z.string().max(20).optional(),
   teams: z.tuple([str(80), str(80)]),
   /** Leave out (or null) to pick the group automatically. */
   group: z.enum(["A", "B", "all"]).nullable().optional()
@@ -68,8 +71,8 @@ async function ensure(teamId: string, eid: string) {
 }
 
 /** The bracket label and "if we win" link a match keeps when its score or details are saved. */
-const plannedOf = (x?: { round?: string; ifWe?: "win" | "lose"; after?: string }) =>
-  ({ ...(x?.round ? { round: x.round } : {}), ...(x?.ifWe ? { ifWe: x.ifWe } : {}), ...(x?.after ? { after: x.after } : {}) });
+const plannedOf = (x?: { round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string }) =>
+  ({ ...(x?.round ? { round: x.round } : {}), ...(x?.ifWe ? { ifWe: x.ifWe } : {}), ...(x?.after ? { after: x.after } : {}), ...(x?.pool?.trim() ? { pool: x.pool.trim() } : {}) });
 
 /** Who can add the matches the team works and set their ref jobs: anyone who enters scores (staff) or assigns ref jobs. */
 function canWork(a: TeamAccess) { return a.can("scores") || a.can("refjobs"); }
@@ -114,7 +117,7 @@ export function matchRoutes(r: Router) {
     const w: WorkMatch = {
       id: wid, date: b.date, teams: b.teams, group, auto, ...(old?.shift ? { shift: old.shift } : {}),
       ...(b.time ? { time: b.time } : {}), ...(b.court ? { court: b.court } : {}), ...(b.matchNo ? { matchNo: b.matchNo } : {}),
-      ...plannedOf(old),
+      ...plannedOf({ ...old, pool: b.pool === undefined ? old?.pool : b.pool }),
       jobs: old && old.group === group && old.jobs ? old.jobs : jobsFor(players, group, doc, wid),
       updatedAt: now(), updatedBy: caller.sub
     };
@@ -198,7 +201,7 @@ export function matchRoutes(r: Router) {
     const stamp = { updatedAt: now(), updatedBy: caller.sub };
     const plays: Match[] = b.play.map((p, i) => {
       if (p.after === `#${i}`) throw badRequest("A match can't depend on itself.");
-      return { date: b.date, n: free[i], format: p.format, sets: [], result: "", ...(p.time ? { time: p.time } : {}), ...(p.court ? { court: p.court } : {}), ...(p.opponent ? { opponent: p.opponent } : {}), ...plannedOf({ ...p, after: link(p.after) }), ...stamp };
+      return { date: b.date, n: free[i], format: p.format, sets: [], result: "", ...(p.time ? { time: p.time } : {}), ...(p.court ? { court: p.court } : {}), ...(p.opponent ? { opponent: p.opponent } : {}), ...(p.matchNo ? { matchNo: p.matchNo } : {}), ...plannedOf({ ...p, after: link(p.after) }), ...stamp };
     });
     if (Object.keys(doc.work ?? {}).length + b.work.length > 40) throw badRequest("That's a lot of work matches. Remove some first.");
     const players = b.work.length ? await roster(a.teamId) : [];
@@ -251,7 +254,7 @@ export function matchRoutes(r: Router) {
     const old = doc?.matches?.[params.mid!];
     if (b.format && old?.sets.length && old.sets.length > b.format) throw badRequest("That match already has more sets than that. Change the score first.");
     const m: Match = { ...(old ?? { date, n, format: 3, sets: [], result: "" }), updatedAt: now(), updatedBy: caller.sub };
-    for (const k of ["time", "court", "opponent"] as const) {
+    for (const k of ["time", "court", "opponent", "matchNo", "pool"] as const) {
       if (b[k] === undefined) continue;
       const v = b[k]!.trim();
       if (v) m[k] = v; else delete m[k];
@@ -287,7 +290,7 @@ export function matchRoutes(r: Router) {
     const problem = matchProblem({ ...b, result });
     if (!problem && !result && b.format === 2 && b.sets.length === 2) throw badRequest("The sets are 1–1: pick Win or Loss.");
     if (problem) throw badRequest(problem);
-    const m: Match = { date, n, format: b.format, sets: b.sets, result, ...(b.time ? { time: b.time } : {}), ...(b.court ? { court: b.court } : {}), ...(b.opponent ? { opponent: b.opponent } : {}), ...plannedOf(doc?.matches?.[params.mid!]), updatedAt: now(), updatedBy: caller.sub };
+    const m: Match = { date, n, format: b.format, sets: b.sets, result, ...(b.time ? { time: b.time } : {}), ...(b.court ? { court: b.court } : {}), ...(b.opponent ? { opponent: b.opponent } : {}), ...(doc?.matches?.[params.mid!]?.matchNo ? { matchNo: doc.matches[params.mid!].matchNo } : {}), ...plannedOf(doc?.matches?.[params.mid!]), updatedAt: now(), updatedBy: caller.sub };
     await ensure(a.teamId, eid);
     await ddb.send(new UpdateCommand({
       TableName: TABLE, Key: keys.matches(a.teamId, eid),
@@ -295,6 +298,66 @@ export function matchRoutes(r: Router) {
       ExpressionAttributeNames: { "#m": params.mid! }, ExpressionAttributeValues: { ":m": m, ":at": now() }
     }));
     return json(200, { match: m });
+  });
+
+  /**
+   * Deletes a match we play and its row (staff). Later rows that day move up, so no empty row is left
+   * behind; links to them ("if we win") follow. Rows waiting on the deleted match are deleted too
+   * (dependents: "delete") or kept as plain rows (dependents: "keep", the default).
+   */
+  r.on("POST", "/teams/{teamId}/events/{eid}/matches/{mid}/delete", async ({ caller, params, body }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.requireFeature("matches");
+    a.require("scores");
+    const eid = checkId(params.eid, "event");
+    if (!MATCH_ID.test(params.mid ?? "")) throw badRequest("Invalid match.");
+    const { dependents } = parseBody(z.object({ dependents: z.enum(["delete", "keep"]).default("keep") }).strict(), body || "{}");
+    const doc = (await getItem(keys.matches(a.teamId, eid))) as (MatchDoc & { updatedAt?: string }) | undefined;
+    if (!doc?.matches?.[params.mid!]) throw notFound("That match isn't on the list any more.");
+    const matches = { ...doc.matches };
+    const work = { ...(doc.work ?? {}) };
+    // What goes: the match, and with "delete" anything waiting on something that goes.
+    const gone = new Set([params.mid!]);
+    const goneWork = new Set<string>();
+    for (let grew = true; grew && dependents === "delete";) {
+      grew = false;
+      for (const [id, m] of Object.entries(matches)) if (!gone.has(id) && m.after && gone.has(m.after)) { gone.add(id); grew = true; }
+    }
+    if (dependents === "delete") for (const w of Object.values(work)) if (w.after && gone.has(w.after)) goneWork.add(w.id);
+    const days = new Set([...gone].map((id) => matches[id].date));
+    for (const id of gone) delete matches[id];
+    for (const id of goneWork) delete work[id];
+    // Close up each day's rows and note where every match moved.
+    const moved = new Map<string, string>();
+    const slots = { ...(doc.slots ?? {}) };
+    for (const date of days) {
+      const before = slotsFor(doc, date);
+      const left = Object.entries(matches).filter(([, m]) => m.date === date).sort(([, x], [, y]) => x.n - y.n);
+      for (const [id] of left) delete matches[id];
+      left.forEach(([id, m], i) => { const n = i + 1; const nid = matchId(date, n); moved.set(id, nid); matches[nid] = { ...m, n }; });
+      const removed = [...gone].filter((id) => doc.matches![id].date === date).length;
+      slots[date] = Math.max(before - removed, left.length);
+    }
+    const relink = <T extends { ifWe?: "win" | "lose"; after?: string }>(x: T): T => {
+      if (!x.after) return x;
+      if (gone.has(x.after)) { const { ifWe: _i, after: _a, ...rest } = x; return rest as T; }
+      return moved.has(x.after) ? { ...x, after: moved.get(x.after)! } : x;
+    };
+    for (const [id, m] of Object.entries(matches)) matches[id] = relink(m);
+    for (const [id, w] of Object.entries(work)) work[id] = relink(w);
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE, Key: keys.matches(a.teamId, eid),
+        UpdateExpression: "SET matches = :m, #w = :w, slots = :s, updatedAt = :at",
+        ConditionExpression: doc.updatedAt ? "updatedAt = :was" : "attribute_not_exists(updatedAt)",
+        ExpressionAttributeNames: { "#w": "work" },
+        ExpressionAttributeValues: { ":m": matches, ":w": work, ":s": slots, ":at": now(), ...(doc.updatedAt ? { ":was": doc.updatedAt } : {}) }
+      }));
+    } catch (err) {
+      if ((err as { name?: string }).name === "ConditionalCheckFailedException") throw conflict("Someone just changed this tournament's matches. Try again.");
+      throw err;
+    }
+    return json(200, { deleted: gone.size, deletedWork: goneWork.size });
   });
 
   /** Clears one match back to an empty row. */
