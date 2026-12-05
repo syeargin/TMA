@@ -16,7 +16,7 @@ import type { Repeat } from './series';
 import type { Sheets } from './xlsx';
 import type { FeedRules } from '@shared/feed-rules';
 import type { Match } from '@shared/matches';
-import type { Agenda, Club, CommsHealth, CommsPage, EmailTemplate, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
+import type { Agenda, AnnouncementInput, Club, CommsHealth, CommsPage, EmailTemplate, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
 
 export class ApiError extends Error {
   constructor(readonly status: number, body?: { message?: string; error?: string } | null) {
@@ -170,8 +170,8 @@ export class ApiService {
   setRsvp(teamId: string, pid: string, answers: Record<string, Rsvp | ''>) {
     return this.call('PUT', `/teams/${enc(teamId)}/family/${enc(pid)}`, { rsvp: answers });
   }
-  saveAnnouncement(teamId: string, aid: string, a: { text: string; pinned: boolean; email?: boolean }) {
-    return this.call<{ aid: string; emailed?: number; reason?: 'off' | 'cap' | 'already' }>('PUT', `/teams/${enc(teamId)}/announcements/${enc(aid)}`, a);
+  saveAnnouncement(teamId: string, aid: string, a: AnnouncementInput) {
+    return this.call<{ aid: string; scheduled?: boolean; emailed?: number; reason?: 'off' | 'cap' | 'already' }>('PUT', `/teams/${enc(teamId)}/announcements/${enc(aid)}`, a);
   }
   deleteAnnouncement(teamId: string, aid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/announcements/${enc(aid)}`); }
 

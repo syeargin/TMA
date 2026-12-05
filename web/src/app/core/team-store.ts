@@ -8,7 +8,7 @@ import { ApiError, ApiService, type PlanItemBody } from './api.service';
 import { explain } from './errors';
 import { LiveService } from './live.service';
 import { playbookOf, type DayType, type Playbook, type Wave } from '@shared/dayplans';
-import type { Agenda, Announcement, Handbook, Settings, Task, LedgerEntry, Meal, Member, MoneyKind, Occurrence, Payment, Player, RefAssign, Rsvp, TeamBundle, TeamEvent, Travel } from './models';
+import type { Agenda, Announcement, AnnouncementInput, Handbook, Settings, Task, LedgerEntry, Meal, Member, MoneyKind, Occurrence, Payment, Player, RefAssign, Rsvp, TeamBundle, TeamEvent, Travel } from './models';
 import { duesFor, fundStats } from './money';
 import { fullName } from './me.service';
 import type { PatternSuggestion } from './series';
@@ -75,6 +75,7 @@ export class TeamStore implements OnDestroy {
   readonly events = computed<TeamEvent[]>(() => this.bundle()?.events ?? []);
   readonly family = computed(() => this.bundle()?.family ?? {});
   readonly members = computed<Member[]>(() => this.bundle()?.members ?? []);
+  /** Every announcement the bundle holds: for whoever can post, scheduled and past ones too (see core/ann-time). */
   readonly announcements = computed<Announcement[]>(() => [...(this.bundle()?.announcements ?? [])].sort((a, b) =>
     Number(!!b.pinned) - Number(!!a.pinned) || String(b.at ?? '').localeCompare(String(a.at ?? ''))));
   readonly items = computed(() => buildItems(this.events(), this.settings()));
@@ -301,17 +302,24 @@ export class TeamStore implements OnDestroy {
   setPracticeCancelled(key: string, cancelled: boolean) {
     return this.save(cancelled ? 'Practice cancelled' : 'Practice restored', (t) => this.api.setPracticeCancelled(t, key, cancelled));
   }
-  saveAnnouncement(aid: string, a: { text: string; pinned: boolean; email?: boolean }, done = 'Posted') {
-    if (!a.email) return this.save(done, (t) => this.api.saveAnnouncement(t, aid, a));
-    // "Also email the team": the toast says how many it went to, or why it didn't go.
+  /**
+   * Posts, schedules or changes an announcement. The toast says what happened: scheduled for when,
+   * emailed to how many, or why it wasn't emailed.
+   */
+  saveAnnouncement(aid: string, a: AnnouncementInput, done = 'Posted', scheduledFor = '') {
     let msg = done;
     return this.save('', async (t) => {
       const r = await this.api.saveAnnouncement(t, aid, a);
-      msg = r.reason === 'cap' ? 'Posted. Not emailed: the team already sent two announcement emails this week.'
-        : r.reason === 'off' ? 'Posted. Announcement emails are turned off for this team.'
-        : `Posted and emailed to ${r.emailed ?? 0} ${r.emailed === 1 ? 'person' : 'people'}.`;
+      if (r.scheduled) { msg = `Scheduled for ${scheduledFor || 'later'}${a.email ? '. It emails the team when it goes up.' : '.'}`; return; }
+      if (!a.email) return;
+      msg = r.reason === 'cap' ? `${done}. Not emailed: the team already sent two announcement emails this week.`
+        : r.reason === 'off' ? `${done}. Announcement emails are turned off for this team.`
+        : r.reason === 'already' ? `${done}. It was already emailed, so it wasn't sent again.`
+        : `${done} and emailed to ${r.emailed ?? 0} ${r.emailed === 1 ? 'person' : 'people'}.`;
     }).then((ok) => { if (ok) this.toast.show(msg); return ok; });
   }
+  /** The team's time zone (scheduled announcements are shown and entered in it). */
+  readonly timeZone = computed(() => this.bundle()?.timeZone || 'America/New_York');
   /** Whether "Also email the team" is offered when posting. */
   readonly emailPosts = computed(() => !!this.bundle()?.emailPosts);
   deleteAnnouncement(aid: string) { return this.save('Announcement deleted', (t) => this.api.deleteAnnouncement(t, aid)); }

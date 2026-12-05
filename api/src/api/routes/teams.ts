@@ -1,4 +1,6 @@
 import { markPaused } from "../../lib/feed/sync.js";
+import { annIsUp } from "../../lib/announcements.js";
+import { zoneOf } from "../../lib/comms/planner.js";
 import { TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
 import { effective, type TeamComms } from "../../shared/messages.js";
@@ -103,6 +105,7 @@ export function bundle(items: Record<string, unknown>[], access: Awaited<ReturnT
   const fullLedger = access.can("ledger");
   const finance = access.can("finance");
   const accounts = access.can("accounts");
+  const canAnnounce = access.can("announce");
   const myPid = access.isParentOf(access.member?.pid) ? String(access.member!.pid) : "";
   const attendanceOn = access.has("attendance");
   const allAttendance = attendanceOn && access.can("takeAttendance");
@@ -159,7 +162,10 @@ export function bundle(items: Record<string, unknown>[], access: Awaited<ReturnT
       const mine = c.submittedBy === access.caller.sub || (c.pid && c.pid === access.member?.pid);
       if (finance || mine) out.payments.push({ payId: sk.slice(8), ...c });
     }
-    else if (sk.startsWith("ANN#")) out.announcements.push({ aid: sk.slice(4), ...c });
+    else if (sk.startsWith("ANN#")) {
+      // Scheduled and taken-down posts are for whoever can post; everyone else gets only what's up.
+      if (canAnnounce || annIsUp(c)) out.announcements.push({ aid: sk.slice(4), ...c });
+    }
     else if (sk.startsWith("TASK#")) out.tasks.push({ kid: sk.slice(5), ...c });
     else if (sk.startsWith("MEMBER#")) {
       // The member id always comes from the key: memberships written at sign-up in Phase 1 have no "sub" attribute.
@@ -296,7 +302,7 @@ export function teamRoutes(r: Router) {
     if (out.settings) out.settings = { ...out.settings, features: access.features, teamFeatures: access.teamFeatures };
     // Site usage: the first time today this member opens the team (club admins looking in aren't counted).
     if (access.member?.status === "active") await quietly(markSeen(access.clubId, access.teamId, caller.sub, access.member.roles ?? []));
-    return json(200, { ...out, team: clean(dir) ?? null, club: clubs.get(access.clubId) ?? null, clubControls: publicControls(access.club), emailPosts });
+    return json(200, { ...out, team: clean(dir) ?? null, club: clubs.get(access.clubId) ?? null, clubControls: publicControls(access.club), emailPosts, timeZone: zoneOf(comms ?? null) });
   });
 
   r.on("PUT", "/teams/{teamId}/settings", async ({ caller, params, body }) => {

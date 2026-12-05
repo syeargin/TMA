@@ -7,6 +7,7 @@ import { reviewItems } from "../../shared/feed-rules.js";
 import { getControls } from "../club-controls.js";
 import { getClub, type Club } from "../clubs.js";
 import { queryAll } from "../../api/util.js";
+import { annIsUp } from "../announcements.js";
 import { effectiveFeatures, isOn, type Feature, type FeatureMap } from "../../shared/features.js";
 import { can, type Permission } from "../../shared/permissions.js";
 import { addDays, between, buildItems, shortDate, takesRsvp, type Item } from "./schedule.js";
@@ -41,7 +42,7 @@ export async function loadTeam(teamId: string, clubId: string): Promise<Team> {
     }
     else if (sk.startsWith("FAMILY#")) t.family[sk.slice(7)] = r;
     else if (sk.startsWith("LEDGER#")) t.ledger.push(r);
-    else if (sk.startsWith("ANN#")) t.announcements.push(r);
+    else if (sk.startsWith("ANN#")) { if (annIsUp(r)) t.announcements.push(r); }
     else if (sk.startsWith("TASK#")) t.tasks.push(r);
     else if (sk.startsWith("MEMBER#") && r.status === "active") {
       t.members.push({

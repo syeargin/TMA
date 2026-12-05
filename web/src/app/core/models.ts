@@ -202,12 +202,23 @@ export interface HandbookSection { t: string; b: string }
 export interface Handbook { sections: HandbookSection[] }
 export type TaskStatus = 'To do' | 'In progress' | 'Done' | 'N/A';
 export interface Task { kid: string; title: string; desc?: string; owner?: string; status?: TaskStatus; order?: number }
-export interface Announcement { aid: string; text: string; pinned?: boolean; by?: string; at?: string; /** Who it's from when that isn't a member (e.g. imported). */ byName?: string }
+export interface Announcement {
+  aid: string; title?: string; text: string; pinned?: boolean; by?: string; at?: string;
+  /** Who it's from when that isn't a member (e.g. imported). */ byName?: string;
+  /** Scheduled: goes up then (UTC). Only whoever can post sees it before then. */ publishAt?: string;
+  /** Comes down then, to Past posts (UTC). */ downAt?: string;
+  /** Emails the team when it goes up. */ emailOnPublish?: boolean;
+  emailedAt?: string;
+}
+/** PUT /teams/:id/announcements/:aid. Times are the team's local time, "2026-12-08T07:00"; null clears. */
+export interface AnnouncementInput { title?: string; text: string; pinned?: boolean; email?: boolean; publishAt?: string | null; downAt?: string | null }
 
 /** GET /teams/:id — everything the caller may see about one team. */
 export interface TeamBundle {
   /** "Also email the team" is offered when posting (Messaging M2b). */
   emailPosts?: boolean;
+  /** The team's time zone: scheduled announcements are shown and entered in it. */
+  timeZone?: string;
   /** The club's status and features (site admin dashboard). */
   clubControls?: ClubControlsView;
   /** Practice attendance: every player's marks for staff who take it, only your own player's for a family. */

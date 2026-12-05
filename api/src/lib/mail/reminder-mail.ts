@@ -13,7 +13,7 @@ export type DuesData = Common & { firstName?: string; content: DuesContent };
 export type PaymentData = Common & {
   firstName?: string; kind: "in" | "out"; amount: string; what: string; playerFirst?: string; date: string; recordedBy?: string; duesLeft?: string;
 };
-export type AnnouncementData = Common & { author: string; text: string; posted: string; pinned: boolean };
+export type AnnouncementData = Common & { author: string; title?: string; text: string; posted: string; pinned: boolean };
 
 const teamUrl = (d: Common) => `${base(d.siteUrl)}/teams/${encodeURIComponent(d.teamId)}`;
 const textFooter = (d: Common, what: string) => ["", `Notification settings: ${base(d.siteUrl)}/account`, ...(d.unsubscribeUrl ? [`Stop the ${what}: ${d.unsubscribeUrl}`] : [])];
@@ -126,10 +126,12 @@ export function payment(d: PaymentData): Rendered {
 }
 
 export function announcement(d: AnnouncementData): Rendered {
-  const firstLine = d.text.split("\n")[0].slice(0, 80);
+  // The post's title is the subject and the headline; posts from before titles use their first line.
+  const firstLine = d.title || d.text.split("\n")[0].slice(0, 80);
   const html = frame({
     preheader: d.text.slice(0, 120), context: `${d.teamName} · Announcement`, colors: d.colors,
     body: [
+      ...(d.title ? [`<h2 style="font-family:${FONT};font-size:19px;line-height:1.3;color:#101B2E;margin:0 0 6px">${esc(d.title)}</h2>`] : []),
       p(`<strong>${esc(d.author)}</strong> <span style="color:${MUTED}">· ${esc(d.posted)}${d.pinned ? " · pinned" : ""}</span>`),
       `<div style="font-family:${FONT};font-size:15px;line-height:1.6;color:#101B2E;margin:0 0 16px">${esc(d.text).replace(/\n/g, "<br>")}</div>`,
       button(teamUrl(d), "Open Teem Hub"),
@@ -137,7 +139,7 @@ export function announcement(d: AnnouncementData): Rendered {
     ].join(""),
     footer: footer(d, "announcement emails", "on the team")
   });
-  const text = [`${d.author} · ${d.posted}`, "", d.text, "", `Open Teem Hub: ${teamUrl(d)}`, ...textFooter(d, "announcement emails")].join("\n") + "\n";
+  const text = [...(d.title ? [d.title, ""] : []), `${d.author} · ${d.posted}`, "", d.text, "", `Open Teem Hub: ${teamUrl(d)}`, ...textFooter(d, "announcement emails")].join("\n") + "\n";
   return { subject: `${d.teamName}: ${firstLine}`, fromName: `${d.author} via Teem Hub`, html, text };
 }
 
