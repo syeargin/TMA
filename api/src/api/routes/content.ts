@@ -2,6 +2,9 @@ import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { notifyAnnouncement } from "../../lib/comms/events.js";
+import { getComms, zoneOf } from "../../lib/comms/planner.js";
+import { zonedInstant } from "../../lib/comms/zoned.js";
+import { annIsScheduled, syncAnnTimers } from "../../lib/announcements.js";
 import { keys } from "../../lib/keys.js";
 import { loadAccess } from "../context.js";
 import { feedActive } from "../../lib/feed/sync.js";
@@ -89,7 +92,24 @@ const mealSchema = z.object({
   optional: z.boolean().optional(), fromPlan: z.boolean().optional()
 }).refine((m) => !m.orderLink || /^https:\/\//i.test(m.orderLink), "The group order link needs to start with https://.");
 const claimSchema = z.object({ pid: str(64).min(1) });
-const announcementSchema = z.object({ text: str(4000).min(1), pinned: z.boolean().default(false), /** "Also email the team" (Messaging M2b). */ email: z.boolean().default(false) });
+/** Local date and time in the team's time zone, "2026-12-08T07:00". */
+const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Use a date and time.");
+/**
+ * An announcement. Leaving out title, pinned, publishAt or downAt keeps what's saved (a pin toggle sends
+ * only text and pinned); null clears publishAt or downAt. email: on a post that goes up now, email it now;
+ * on a scheduled one, email it when it goes up.
+ */
+const announcementSchema = z.object({
+  title: optStr(80),
+  text: str(4000).min(1),
+  pinned: z.boolean().optional(),
+  /** "Also email the team" (Messaging M2b). */
+  email: z.boolean().default(false),
+  /** Goes up then. Left out keeps the saved time; null (or a time already passed) goes up now. */
+  publishAt: localTime.nullable().optional(),
+  /** Comes down then, to Past posts. null: stays up. */
+  downAt: localTime.nullable().optional()
+});
 const taskSchema = z.object({ title: str(200).min(1), desc: optStr(1000), owner: optStr(120), status: z.enum(["To do", "In progress", "Done", "N/A"]).default("To do"), order: z.number().int().min(0).max(9999).optional() });
 
 export function contentRoutes(r: Router) {
@@ -370,21 +390,39 @@ export function contentRoutes(r: Router) {
     const a = await loadAccess(caller, checkId(params.teamId, "team"));
     a.require("announce");
     const aid = checkId(params.aid, "announcement");
-    const { email, ...b } = parseBody(announcementSchema, body);
+    const { email, publishAt, downAt, ...b } = parseBody(announcementSchema, body);
     const existing = await getItem(keys.announcement(a.teamId, aid));
-    const at = String(existing?.at ?? now());
+    const tz = zoneOf(await getComms(a.teamId));
+    const toUtc = (local: string) => zonedInstant(local.slice(0, 10), local.slice(11), tz).toISOString();
+    const nowMs = Date.now();
+    const wasScheduled = !!existing && annIsScheduled(existing, nowMs);
+    // Only a post that isn't up yet can be (re)scheduled; once up, its go-up time stays as it was.
+    let up = existing && !wasScheduled ? (existing.publishAt as string | undefined) : publishAt === undefined ? (existing?.publishAt as string | undefined) : publishAt === null ? undefined : toUtc(publishAt);
+    if (up && Date.parse(up) <= nowMs + 30_000 && (!existing || wasScheduled)) up = undefined; // already passed: up now
+    const scheduled = !!up && Date.parse(up) > nowMs;
+    const down = downAt === undefined ? (existing?.downAt as string | undefined) : downAt === null ? undefined : toUtc(downAt);
+    if (down && Date.parse(down) <= Math.max(nowMs, up ? Date.parse(up) : 0)) throw badRequest("The take-down time needs to be after it goes up.");
+    // Its date is when it goes up: a scheduled post's, or now for one that goes up now.
+    const at = scheduled ? up! : existing && !wasScheduled ? String(existing.at ?? now()) : now();
     const keep = existing?.emailedAt ? { emailedAt: existing.emailedAt, emailedBy: existing.emailedBy } : {};
-    await putItem({ ...keys.announcement(a.teamId, aid), type: "Announcement", ...b, ...keep, by: existing?.by ?? caller.sub, at,
-      GSI2PK: `TEAM#${a.teamId}#ANN`, GSI2SK: `${at}#${aid}`, updatedAt: now() });
-    if (!email) return json(200, { aid });
+    const item = { ...keys.announcement(a.teamId, aid), type: "Announcement", text: b.text,
+      title: b.title !== undefined ? b.title || undefined : existing?.title, pinned: b.pinned ?? !!existing?.pinned,
+      publishAt: up, downAt: down, emailOnPublish: scheduled ? email : undefined,
+      ...keep, by: existing?.by ?? caller.sub, at, GSI2PK: `TEAM#${a.teamId}#ANN`, GSI2SK: `${at}#${aid}`, updatedAt: now() };
+    await putItem(item);
+    await syncAnnTimers(a.teamId, aid, existing, item, nowMs);
+    if (!email || scheduled) return json(200, { aid, scheduled });
     const sent = await notifyAnnouncement(a.teamId, a.clubId, aid, caller.sub);
-    return json(200, { aid, ...sent });
+    return json(200, { aid, scheduled, ...sent });
   });
 
   r.on("DELETE", "/teams/{teamId}/announcements/{aid}", async ({ caller, params }) => {
     const a = await loadAccess(caller, checkId(params.teamId, "team"));
     a.require("announce");
-    await deleteItem(keys.announcement(a.teamId, checkId(params.aid, "announcement")));
+    const aid = checkId(params.aid, "announcement");
+    const existing = await getItem(keys.announcement(a.teamId, aid));
+    await deleteItem(keys.announcement(a.teamId, aid));
+    await syncAnnTimers(a.teamId, aid, existing, undefined);
     return json(204, undefined);
   });
 

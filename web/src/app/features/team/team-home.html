@@ -88,15 +88,41 @@
         @if (store.can('announce')) { <button class="btn sm primary" type="button" (click)="postAnnouncement()">Post</button> }
       </div>
       <div class="card-b">
-        @for (a of store.announcements(); track a.aid) {
+        @if (scheduledAnns().length) {
+          <div class="ann-sched">
+            <div class="row small" style="gap:8px;padding:8px 0 2px"><b class="ann-sched-h">Scheduled · {{ scheduledAnns().length }}</b><span class="muted">Only staff see these until they go up.</span></div>
+            @for (a of scheduledAnns(); track a.aid) {
+              <article class="ann">
+                <div class="row small" style="gap:6px;flex-wrap:wrap">
+                  <span class="pill p-sched">{{ when(a.publishAt!) }}</span>
+                  @if (a.pinned) { <span class="pin">Pinned</span> }
+                  <span class="muted">{{ store.authorName(a.by) || a.byName }}@if (a.emailOnPublish) { · emails the team when it goes up }@if (a.downAt) { · down {{ when(a.downAt) }}}</span>
+                </div>
+                @if (a.title) { <h3 class="ann-t">{{ a.title }}</h3> }
+                <p class="txt">{{ a.text }}</p>
+                <div class="row small" style="margin-top:6px;gap:14px">
+                  <button class="link-btn small" type="button" (click)="editAnnouncement(a)">Edit</button>
+                  <button class="link-btn small" type="button" (click)="postNow(a)">Post now</button>
+                  <button class="link-btn small" type="button" [class.confirm]="confirmDelete() === a.aid" (click)="deleteAnnouncement(a)">{{ confirmDelete() === a.aid ? 'Tap again to delete' : 'Delete' }}</button>
+                </div>
+              </article>
+            }
+          </div>
+        }
+        @for (a of liveAnns(); track a.aid) {
           <article class="ann">
-            @if (a.pinned) { <div class="pin">Pinned</div> }
+            <div class="row small" style="gap:6px;flex-wrap:wrap">
+              @if (isNew(a)) { <span class="pill p-new">New</span> }
+              @if (a.pinned) { <span class="pin">Pinned</span> }
+            </div>
+            @if (a.title) { <h3 class="ann-t">{{ a.title }}</h3> }
             <p class="txt">{{ a.text }}</p>
             <div class="row small muted" style="margin-top:6px">
-              <span>{{ store.authorName(a.by) || a.byName }}@if (annDate(a)) { · {{ annDate(a) }}}</span>
+              <span>{{ store.authorName(a.by) || a.byName }}@if (annDate(a)) { · {{ annDate(a) }}}@if (store.can('announce') && a.downAt) { · down {{ when(a.downAt) }}}</span>
               @if (store.can('announce')) {
                 <span class="spacer"></span>
                 <button class="link-btn small" type="button" (click)="togglePin(a)">{{ a.pinned ? 'Unpin' : 'Pin' }}</button>
+                <button class="link-btn small" type="button" (click)="editAnnouncement(a)">Edit</button>
                 <button class="link-btn small" type="button" [class.confirm]="confirmDelete() === a.aid" (click)="deleteAnnouncement(a)">
                   {{ confirmDelete() === a.aid ? 'Tap again to delete' : 'Delete' }}
                 </button>
@@ -104,7 +130,25 @@
             </div>
           </article>
         } @empty {
-          <div class="empty">No announcements yet.</div>
+          <div class="empty">{{ scheduledAnns().length ? 'Nothing up yet: the scheduled posts above go up on their dates.' : 'No announcements yet.' }}</div>
+        }
+        @if (pastAnns().length) {
+          <div class="ann-past">
+            <button class="link-btn small" type="button" (click)="showPast.set(!showPast())" [attr.aria-expanded]="showPast()">{{ showPast() ? 'Hide past posts' : 'Past posts (' + pastAnns().length + ')' }}</button>
+            @if (showPast()) {
+              @for (a of pastAnns(); track a.aid) {
+                <article class="ann">
+                  <div class="row small muted" style="gap:6px"><span class="pill p-past">Down {{ when(a.downAt!) }}</span></div>
+                  @if (a.title) { <h3 class="ann-t">{{ a.title }}</h3> }
+                  <p class="txt">{{ a.text }}</p>
+                  <div class="row small" style="margin-top:6px;gap:14px">
+                    <button class="link-btn small" type="button" (click)="putBackUp(a)">Put back up</button>
+                    <button class="link-btn small" type="button" [class.confirm]="confirmDelete() === a.aid" (click)="deleteAnnouncement(a)">{{ confirmDelete() === a.aid ? 'Tap again to delete' : 'Delete' }}</button>
+                  </div>
+                </article>
+              }
+            }
+          </div>
         }
       </div>
     </section>
@@ -144,13 +188,37 @@
 </div>
 
 @if (store.can('announce')) {
-<th-sheet heading="Post an announcement" [open]="annOpen()" (closed)="annOpen.set(false)">
-  <form [formGroup]="annForm" (ngSubmit)="submitAnnouncement()" novalidate>
-    <label>Message<textarea formControlName="text" rows="5" placeholder="Practice moves to Court 3 this week."></textarea></label>
+<th-sheet [heading]="annEditing() ? 'Edit announcement' : 'Post an announcement'" [open]="annOpen()" (closed)="annOpen.set(false)">
+  <form [formGroup]="annForm" (ngSubmit)="submitAnnouncement()" novalidate class="ann-form">
+    <label>Title<input formControlName="title" maxlength="80" placeholder="Practice moves to Court 3"><span class="hint">The headline on the team page and the email subject. {{ annForm.controls.title.value.length }} / 80</span></label>
+    <label>Message<textarea formControlName="text" rows="5" placeholder="Same time, 6:00 PM. Park behind the building."></textarea></label>
+    @if (!annLive()) {
+      <fieldset class="group"><legend>When it goes up</legend>
+        <div class="row" style="gap:8px" role="group" aria-label="When it goes up">
+          <button class="chip" type="button" [attr.aria-pressed]="annForm.controls.mode.value === 'now'" (click)="annForm.controls.mode.setValue('now')">Post now</button>
+          <button class="chip" type="button" [attr.aria-pressed]="annForm.controls.mode.value === 'schedule'" (click)="annForm.controls.mode.setValue('schedule')">Schedule</button>
+        </div>
+        @if (annForm.controls.mode.value === 'schedule') {
+          <div class="two"><label>Date<input id="ann-date" type="date" formControlName="date"></label><label>Time<input id="ann-time" type="time" formControlName="time"></label></div>
+          <span class="hint">{{ zone() }}, the team's time zone. Families see it at that moment; staff see it under Scheduled until then.</span>
+        }
+      </fieldset>
+    }
+    <label class="checks" style="flex-direction:row"><input id="ann-until" type="checkbox" formControlName="until"> Take it down after a date</label>
+    @if (annForm.controls.until.value) {
+      <div class="two"><label>Take down on<input id="ann-down-date" type="date" formControlName="downDate"></label><label>At<input id="ann-down-time" type="time" formControlName="downTime"></label></div>
+      <span class="hint">It moves to Past posts, where staff can put it back up. Nothing is deleted.</span>
+    }
     <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="pinned"> Pin to the top</label>
-    @if (store.emailPosts()) { <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="email"> Also email the team</label> }
+    @if (store.emailPosts() && !annEmailed()) {
+      <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="email"> {{ annForm.controls.mode.value === 'schedule' && !annLive() ? 'Also email the team when it goes up' : 'Also email the team' }}</label>
+    }
+    @if (annError()) { <p class="hint warn" role="alert">{{ annError() }}</p> }
+    @if (annPassed()) {
+      <div class="hint warn" role="alert">That time has already passed. <button class="link-btn small" type="button" (click)="submitAnnouncement(true)">Post it now</button> or pick a new time.</div>
+    }
     <div class="form-actions">
-      <button class="btn primary" type="submit" [disabled]="annBusy() || !annForm.controls.text.value.trim()">{{ annBusy() ? 'Posting…' : 'Post' }}</button>
+      <button class="btn primary" type="submit" [disabled]="annBusy() || !annForm.controls.text.value.trim() || !annForm.controls.title.value.trim()">{{ annBusy() ? 'Saving…' : submitLabel() }}</button>
       <button class="btn ghost" type="button" (click)="annOpen.set(false)">Cancel</button>
     </div>
   </form>

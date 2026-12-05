@@ -1,12 +1,13 @@
 import { isJob } from '@shared/dayplans';
 import { workList } from '@shared/matches';
 import { AttendanceCard } from './attendance-card';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { addDays, daysUntil, fmt, fmtRange, newId, pd, today } from '../../core/dates';
 import { orderByLabel, taskStart } from '../../core/tournament';
-import type { Announcement } from '../../core/models';
+import type { Announcement, AnnouncementInput } from '../../core/models';
+import { annPast, annScheduled, annUp, fmtWhen, localInputs, zoneName, zonedMs } from '../../core/ann-time';
 import { money, pending } from '../../core/money';
 import { ScheduleItem, takesRsvp } from '../../core/schedule';
 import { TeamStore } from '../../core/team-store';
@@ -24,7 +25,7 @@ interface Contact { name: string; role: string; phone?: string }
   imports: [AttendanceCard, RouterLink, ReactiveFormsModule, Sheet, AddToCalendar, MapLink, KindPill, RsvpButtons, RsvpCounts, RsvpStatus],
   templateUrl: './team-home.html'
 })
-export class TeamHome {
+export class TeamHome implements OnDestroy {
   readonly store = inject(TeamStore);
   private readonly fb = inject(NonNullableFormBuilder);
   readonly fmt = fmt;
@@ -188,23 +189,85 @@ export class TeamHome {
   });
 
   // ----- announcements -----
+  /** Ticks every minute, so a scheduled post moves to the list (and a taken-down one to Past) while the page is open. */
+  readonly clock = signal(Date.now());
+  private readonly tick = setInterval(() => this.clock.set(Date.now()), 60_000);
+  ngOnDestroy() { clearInterval(this.tick); }
+  readonly zone = computed(() => zoneName(this.store.timeZone()));
+  when(iso: string) { return fmtWhen(iso, this.store.timeZone()); }
+  readonly scheduledAnns = computed(() => this.store.can('announce')
+    ? this.store.announcements().filter((a) => annScheduled(a, this.clock())).sort((a, b) => String(a.publishAt).localeCompare(String(b.publishAt))) : []);
+  readonly liveAnns = computed(() => this.store.announcements().filter((a) => annUp(a, this.clock())));
+  readonly pastAnns = computed(() => this.store.can('announce')
+    ? this.store.announcements().filter((a) => annPast(a, this.clock())).sort((a, b) => String(b.downAt).localeCompare(String(a.downAt))) : []);
+  readonly showPast = signal(false);
+  /** New for a day after it goes up, unless you posted it. */
+  isNew(a: Announcement) { return !!a.at && this.clock() - Date.parse(a.at) < 86_400_000 && a.by !== (this.store.you() as { sub?: string }).sub; }
+
   readonly annOpen = signal(false);
   readonly annBusy = signal(false);
+  readonly annError = signal('');
+  readonly annPassed = signal(false);
+  /** The post being edited, or null for a new one. */
+  readonly annEditing = signal<Announcement | null>(null);
+  /** Editing a post that's already up: its go-up time can't change. */
+  readonly annLive = computed(() => { const a = this.annEditing(); return !!a && !annScheduled(a); });
+  readonly annEmailed = computed(() => !!this.annEditing()?.emailedAt);
   readonly confirmDelete = signal<string | null>(null);
-  readonly annForm = this.fb.group({ text: '', pinned: false, email: false });
+  readonly annForm = this.fb.group({ title: '', text: '', pinned: false, email: false, mode: 'now' as 'now' | 'schedule', date: '', time: '07:00', until: false, downDate: '', downTime: '23:59' });
+  submitLabel() {
+    const v = this.annForm.getRawValue();
+    if (this.annEditing()) return 'Save';
+    return v.mode === 'schedule' ? 'Schedule' : 'Post';
+  }
 
   postAnnouncement() {
-    this.annForm.reset({ text: '', pinned: false, email: false });
+    this.annEditing.set(null);
+    this.annForm.reset({ title: '', text: '', pinned: false, email: false, mode: 'now', date: addDays(today(), 1), time: '07:00', until: false, downDate: '', downTime: '23:59' });
+    this.annError.set(''); this.annPassed.set(false);
     this.annOpen.set(true);
   }
-  async submitAnnouncement() {
+  editAnnouncement(a: Announcement) {
+    const tz = this.store.timeZone();
+    const up = a.publishAt && annScheduled(a) ? localInputs(a.publishAt, tz) : { date: addDays(today(), 1), time: '07:00' };
+    const down = a.downAt ? localInputs(a.downAt, tz) : { date: '', time: '23:59' };
+    this.annEditing.set(a);
+    this.annForm.reset({ title: a.title ?? '', text: a.text, pinned: !!a.pinned, email: !!a.emailOnPublish, mode: annScheduled(a) ? 'schedule' : 'now',
+      date: up.date, time: up.time, until: !!a.downAt, downDate: down.date, downTime: down.time });
+    this.annError.set(''); this.annPassed.set(false);
+    this.annOpen.set(true);
+  }
+  /** now: post now even though a schedule was chosen (its time had passed). */
+  async submitAnnouncement(now = false) {
     const v = this.annForm.getRawValue();
-    if (!v.text.trim()) return;
+    const editing = this.annEditing();
+    if (!v.text.trim() || !v.title.trim()) return;
+    this.annError.set(''); this.annPassed.set(false);
+    const tz = this.store.timeZone();
+    const schedule = !now && !this.annLive() && v.mode === 'schedule';
+    if (schedule && (!v.date || !v.time)) { this.annError.set('Pick the date and time it goes up.'); return; }
+    if (schedule && zonedMs(v.date, v.time, tz) <= Date.now()) { this.annPassed.set(true); return; }
+    if (v.until && (!v.downDate || !v.downTime)) { this.annError.set('Pick when it comes down, or untick "Take it down after a date".'); return; }
+    if (v.until) {
+      const downMs = zonedMs(v.downDate, v.downTime, tz);
+      const upMs = schedule ? zonedMs(v.date, v.time, tz) : Date.now();
+      if (downMs <= upMs) { this.annError.set('The take-down time needs to be after it goes up.'); return; }
+    }
+    const body: AnnouncementInput = {
+      title: v.title.trim(), text: v.text.trim(), pinned: v.pinned, email: this.store.emailPosts() && !this.annEmailed() && v.email,
+      ...(this.annLive() ? {} : { publishAt: schedule ? `${v.date}T${v.time}` : null }),
+      downAt: v.until ? `${v.downDate}T${v.downTime}` : editing?.downAt ? null : undefined
+    };
     this.annBusy.set(true);
-    const ok = await this.store.saveAnnouncement(newId('a'), { text: v.text.trim(), pinned: v.pinned, email: this.store.emailPosts() && v.email });
+    const ok = await this.store.saveAnnouncement(editing?.aid ?? newId('a'), body, editing ? 'Saved' : 'Posted',
+      schedule ? fmtWhen(new Date(zonedMs(v.date, v.time, tz)).toISOString(), tz) : '');
     this.annBusy.set(false);
     if (ok) this.annOpen.set(false);
   }
+  postNow(a: Announcement) {
+    void this.store.saveAnnouncement(a.aid, { text: a.text, publishAt: null, email: this.store.emailPosts() && !!a.emailOnPublish }, 'Posted');
+  }
+  putBackUp(a: Announcement) { void this.store.saveAnnouncement(a.aid, { text: a.text, downAt: null }, 'Back up'); }
   togglePin(a: Announcement) {
     void this.store.saveAnnouncement(a.aid, { text: a.text, pinned: !a.pinned }, a.pinned ? 'Unpinned' : 'Pinned');
   }

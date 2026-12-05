@@ -11,7 +11,8 @@ const { keys } = await import("../../src/lib/keys.js");
 const { memoryOutbox } = await import("../../src/lib/mail/outbox.js");
 const { runPlanner } = await import("../../src/lib/comms/planner.js");
 const { forgetKey, readAnswer, readUnsub, signUnsub } = await import("../../src/lib/comms/tokens.js");
-const { PutCommand, GetCommand } = await import("@aws-sdk/lib-dynamodb");
+const { PutCommand, GetCommand, QueryCommand } = await import("@aws-sdk/lib-dynamodb");
+const { runAnnTimers } = await import("../../src/lib/announcements.js");
 
 type Res = { status: number; body: any };
 async function call(method: string, path: string, sub: string | null, body?: unknown, email?: string): Promise<Res> {
@@ -228,5 +229,77 @@ describe("upcoming sends", () => {
     expect(keys14).not.toContain("dues-late:2026-11-15"); // Nov 16 is past the two weeks
     // The team fund off: no dues reminders.
     expect(occurrences(c, new Date("2026-10-30T12:00:00Z"), 14, { ...t, features: { fund: false } }).map((o) => o.key)).not.toContain("dues:2026-11-15");
+  });
+});
+
+describe("scheduled announcements", () => {
+  const today = (iso: string) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(iso)); };
+  afterEach(() => { vi.useRealTimers(); });
+  const coach = (m: string, p: string, b?: unknown) => call(m, p, "u-coach", b);
+  const seen = async (sub: string) => (await call("GET", `/teams/${T}`, sub)).body.announcements.map((a: any) => a.aid);
+  const timers = async (aid: string) => (await ddb.send(new QueryCommand({ TableName: TABLE, KeyConditionExpression: "PK = :p", ExpressionAttributeValues: { ":p": "ANNTIMER" } }))).Items!.filter((i) => i.aid === aid);
+
+  it("holds a post until its time, emails it once when it goes up, and takes it down on its date", async () => {
+    expect((await turnOn({ announcement: { on: true, rules: { cap: false } } })).status).toBe(200);
+    today("2026-12-04T15:00:00Z");
+    memoryOutbox.length = 0;
+    const r = await coach("PUT", `/teams/${T}/announcements/s1`, { title: "Winter break", text: "No practices Dec 22 to Jan 4.", pinned: true, email: true,
+      publishAt: "2026-12-08T07:00", downAt: "2026-12-20T23:59" });
+    expect(r.body).toMatchObject({ aid: "s1", scheduled: true });
+    expect(memoryOutbox).toHaveLength(0);
+    // Stored in UTC from the team's time zone (Eastern by default), with its date set to when it goes up.
+    expect(await get(keys.announcement(T, "s1"))).toMatchObject({ title: "Winter break", publishAt: "2026-12-08T12:00:00.000Z", downAt: "2026-12-21T04:59:00.000Z", emailOnPublish: true, at: "2026-12-08T12:00:00.000Z" });
+    expect((await timers("s1")).map((t) => t.kind).sort()).toEqual(["down", "up"]);
+    // Families don't get it; whoever can post does.
+    expect(await seen("u-jo")).not.toContain("s1");
+    expect(await seen("u-coach")).toContain("s1");
+    expect((await call("GET", `/teams/${T}`, "u-jo")).body.timeZone).toBe("America/New_York");
+
+    expect(await runAnnTimers(new Date("2026-12-08T11:59:00Z"))).toMatchObject({ up: 0 });
+    today("2026-12-08T12:05:00Z");
+    expect(await seen("u-jo")).toContain("s1"); // a page load is exact, before any timer runs
+    expect(await runAnnTimers(new Date())).toMatchObject({ up: 1, emailed: 2 });
+    expect(memoryOutbox.map((m) => m.subject)).toEqual(["Rem 13: Winter break", "Rem 13: Winter break"]);
+    expect((await get(keys.announcement(T, "s1")))!.liveAt).toBe("2026-12-08T12:05:00.000Z");
+    expect(await runAnnTimers(new Date())).toMatchObject({ up: 0, emailed: 0 });
+    expect(memoryOutbox).toHaveLength(2);
+
+    today("2026-12-21T05:00:00Z");
+    expect(await seen("u-jo")).not.toContain("s1");
+    expect(await seen("u-coach")).toContain("s1");
+    expect(await runAnnTimers(new Date())).toMatchObject({ down: 1 });
+    expect(await timers("s1")).toHaveLength(0);
+    // Put back up: no take-down date.
+    expect((await coach("PUT", `/teams/${T}/announcements/s1`, { text: "No practices Dec 22 to Jan 4.", downAt: null })).status).toBe(200);
+    expect(await seen("u-jo")).toContain("s1");
+    expect(memoryOutbox).toHaveLength(2); // nothing resent
+  });
+
+  it("posts a scheduled post now, keeps its title and time on a pin toggle, refuses a take-down before it goes up, and drops timers on delete", async () => {
+    today("2026-12-04T15:00:00Z");
+    memoryOutbox.length = 0;
+    await coach("PUT", `/teams/${T}/announcements/s2`, { title: "Dues due", text: "Second installment due Dec 15.", email: true, publishAt: "2026-12-12T18:00" });
+    expect(await timers("s2")).toHaveLength(1);
+    // A pin toggle sends only text and pinned: the title and time stay.
+    await coach("PUT", `/teams/${T}/announcements/s2`, { text: "Second installment due Dec 15.", pinned: true });
+    expect(await get(keys.announcement(T, "s2"))).toMatchObject({ title: "Dues due", publishAt: "2026-12-12T23:00:00.000Z", pinned: true });
+    // Post now: up at once, emailed now, timer gone.
+    const now = await coach("PUT", `/teams/${T}/announcements/s2`, { text: "Second installment due Dec 15.", publishAt: null, email: true });
+    expect(now.body).toMatchObject({ scheduled: false, emailed: 2 });
+    expect(await seen("u-jo")).toContain("s2");
+    expect(await timers("s2")).toHaveLength(0);
+    expect((await get(keys.announcement(T, "s2")))!.at).toBe("2026-12-04T15:00:00.000Z");
+    // A time already passed goes up now.
+    expect((await coach("PUT", `/teams/${T}/announcements/s3`, { text: "Late.", publishAt: "2026-12-01T09:00" })).body.scheduled).toBe(false);
+    expect(await seen("u-jo")).toContain("s3");
+    // Take-down before go-up is refused.
+    expect((await coach("PUT", `/teams/${T}/announcements/s4`, { text: "Bad.", publishAt: "2026-12-10T09:00", downAt: "2026-12-09T09:00" })).status).toBe(400);
+    // Delete removes its timers.
+    await coach("PUT", `/teams/${T}/announcements/s5`, { text: "Later.", publishAt: "2026-12-10T09:00", downAt: "2026-12-11T09:00" });
+    expect(await timers("s5")).toHaveLength(2);
+    expect((await coach("DELETE", `/teams/${T}/announcements/s5`)).status).toBe(204);
+    expect(await timers("s5")).toHaveLength(0);
+    // Parents still can't post or schedule.
+    expect((await call("PUT", `/teams/${T}/announcements/s6`, "u-jo", { text: "x", publishAt: "2026-12-10T09:00" })).status).toBe(403);
   });
 });

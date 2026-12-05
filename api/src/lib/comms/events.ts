@@ -102,7 +102,7 @@ export async function notifyAnnouncement(teamId: string, clubId: string, aid: st
   const t = await loadTeam(teamId, clubId);
   const author = (await personName(by)) || "Your coach";
   const posted = shortDate(localParts(new Date(String(ann.at ?? new Date().toISOString())), zoneOf(c)).date);
-  const data = { ...common(t, c, "announcement"), author, text: str(ann.text), posted, pinned: !!ann.pinned };
+  const data = { ...common(t, c, "announcement"), author, title: ann.title ? str(ann.title) : undefined, text: str(ann.text), posted, pinned: !!ann.pinned };
   const people = t.members
     .filter((m) => m.sub !== by && !optedOut(m, "announcement"))
     .filter((m) => (m.roles.includes("parent") && e.audience.parent) || (isStaff(m) && e.audience.staff))
