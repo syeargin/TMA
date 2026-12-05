@@ -23,7 +23,12 @@ export type Match = {
   /** Win or loss. The site fills it in from the sets; staff can change it. */
   result?: Result | "";
   updatedAt?: string; updatedBy?: string;
-};
+} & Planned;
+/**
+ * Bracket play (fast match entry): a label like "Gold Semifinal", and a row that only happens if we
+ * win (or lose) another match. Once that match has a result, the row that didn't happen drops off.
+ */
+export type Planned = { round?: string; ifWe?: "win" | "lose"; after?: string };
 /** A match the team works (refs) instead of plays: two other teams, and which of our ref groups is on duty. */
 export type RefSet = "s1" | "s2" | "s3";
 export type RefAssign = Record<string, Partial<Record<RefSet, string>>>;
@@ -41,7 +46,7 @@ export type WorkMatch = {
   /** How many times "Rotate again" moved the jobs on. */
   shift?: number;
   updatedAt?: string; updatedBy?: string;
-};
+} & Planned;
 export type MatchDoc = { matches?: Record<string, Match>; slots?: Record<string, number>; scorekeeper?: string; work?: Record<string, WorkMatch> };
 
 export const REF_SETS: RefSet[] = ["s1", "s2", "s3"];
@@ -160,6 +165,13 @@ function add(t: Totals, m: Match) {
   for (const x of m.sets) { t.pointsFor += x.us; t.pointsAgainst += x.them; }
 }
 
+/** A row that waits on another match ("if we win") whose result went the other way: it won't happen. */
+export function dropped(doc: MatchDoc | undefined, x: Planned | null | undefined): boolean {
+  if (!x?.ifWe || !x.after) return false;
+  const r = doc?.matches?.[x.after]?.result;
+  return (x.ifWe === "win" && r === "L") || (x.ifWe === "lose" && r === "W");
+}
+
 /** Slots shown for a day: what staff set, never fewer than the matches entered on it. */
 export function slotsFor(doc: MatchDoc | undefined, date: string): number {
   const entered = Object.values(doc?.matches ?? {}).filter((m) => m.date === date).reduce((n, m) => Math.max(n, m.n), 0);
@@ -171,10 +183,12 @@ export function tournamentView(doc: MatchDoc | undefined, days: readonly string[
   const total = zero();
   const out = days.map((date) => {
     const t = zero();
-    const rows: { n: number; id: string; match: Match | null }[] = [];
+    const rows: { n: number; id: string; match: Match | null; dropped?: boolean }[] = [];
     for (let n = 1; n <= slotsFor(doc, date); n++) {
       const match = doc?.matches?.[matchId(date, n)] ?? null;
-      rows.push({ n, id: matchId(date, n), match });
+      const gone = dropped(doc, match);
+      rows.push({ n, id: matchId(date, n), match, ...(gone ? { dropped: true } : {}) });
+      if (gone) continue;
       if (match) add(t, match); else t.toPlay++;
     }
     for (const k of Object.keys(t) as (keyof Totals)[]) total[k] += t[k];
@@ -229,3 +243,79 @@ const sign = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 export const pointDiff = (t: Pick<Totals, "pointsFor" | "pointsAgainst">) => sign(t.pointsFor - t.pointsAgainst);
 export const record = (t: Pick<Totals, "won" | "lost">) => `${t.won}–${t.lost}`;
 export const setText = (sets: readonly SetScore[]) => sets.filter(played).map((s) => `${s.us}–${s.them}`).join(", ");
+
+/** "8:00 AM" for minutes after midnight (wrapping past midnight). */
+export function timeText(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  const h = Math.floor(m / 60), mm = m % 60;
+  return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * A time as typed in a hurry: "8", "830", "8:30", "2p", "2:15 pm", "14:00". Hours 7 to 11 without
+ * AM/PM are morning and 1 to 6 afternoon (tournament hours). "" when it can't tell.
+ */
+export function readTime(input: string): string {
+  const t = input.trim().toLowerCase().replace(/\./g, "");
+  if (!t) return "";
+  const m = /^(\d{1,2})(?::?(\d{2}))?\s*(a|am|p|pm)?$/.exec(t);
+  if (!m) return "";
+  let h = +m[1];
+  const min = +(m[2] ?? 0);
+  if (h > 23 || min > 59) return "";
+  if (m[3]) { if (h > 12 || h === 0) return ""; h = (h % 12) + (m[3].startsWith("p") ? 12 : 0); }
+  else if (h >= 1 && h <= 6) h += 12;
+  return timeText(h * 60 + min);
+}
+
+/** One match on a pool sheet: team numbers (1-based) playing, and the team that works it. */
+export type PoolMatch = { a: number; b: number; w: number };
+
+/**
+ * The order a one-court pool is usually played in. 3 and 4 teams follow the common pool sheets;
+ * 5 and 6 are worked out so nobody plays twice in a row and the work is shared out. Sheets vary,
+ * so the site says to check it against the posted one.
+ */
+export function poolOrder(size: number): PoolMatch[] {
+  if (size === 3) return [{ a: 1, b: 3, w: 2 }, { a: 2, b: 3, w: 1 }, { a: 1, b: 2, w: 3 }];
+  if (size === 4) return [{ a: 1, b: 3, w: 2 }, { a: 2, b: 4, w: 1 }, { a: 1, b: 4, w: 3 }, { a: 2, b: 3, w: 4 }, { a: 3, b: 4, w: 1 }, { a: 1, b: 2, w: 4 }];
+  if (size < 3 || size > 8) return [];
+  const pairs: [number, number][] = [];
+  for (let a = 1; a <= size; a++) for (let b = a + 1; b <= size; b++) pairs.push([a, b]);
+  // Order: no team plays two in a row, trying the most-rested pairs first (a short search).
+  const order: [number, number][] = [];
+  const used = new Set<number>();
+  let steps = 0;
+  const shares = (p: [number, number], q?: [number, number]) => !!q && (p[0] === q[0] || p[0] === q[1] || p[1] === q[0] || p[1] === q[1]);
+  const lastAt = (t: number) => { for (let k = order.length - 1; k >= 0; k--) if (order[k][0] === t || order[k][1] === t) return k; return -size; };
+  const search = (): boolean => {
+    if (order.length === pairs.length) return true;
+    if (++steps > 20000) return false;
+    const next = pairs.map((p, i) => ({ p, i })).filter(({ p, i }) => !used.has(i) && !shares(p, order.at(-1)))
+      .sort((x, y) => Math.max(lastAt(x.p[0]), lastAt(x.p[1])) - Math.max(lastAt(y.p[0]), lastAt(y.p[1])) || x.i - y.i);
+    for (const { p, i } of next) {
+      used.add(i); order.push(p);
+      if (search()) return true;
+      used.delete(i); order.pop();
+    }
+    return false;
+  };
+  if (!search()) { order.length = 0; order.push(...pairs); }
+  // Work: a team sitting out, with the least work so far, preferring one that didn't just play and doesn't play next.
+  const worked = new Map<number, number>();
+  return order.map(([a, b], k) => {
+    const near = (x: number) => Number(shares([x, x], order[k - 1])) + Number(shares([x, x], order[k + 1]));
+    const w = Array.from({ length: size }, (_, i) => i + 1).filter((x) => x !== a && x !== b)
+      .sort((x, y) => (worked.get(x) ?? 0) - (worked.get(y) ?? 0) || near(x) - near(y) || x - y)[0];
+    worked.set(w, (worked.get(w) ?? 0) + 1);
+    return { a, b, w };
+  });
+}
+
+/** The round after this one in a bracket ("Quarterfinal" → "Semifinal"). */
+export const ROUNDS = ["First round", "Crossover", "Quarterfinal", "Semifinal", "Final"] as const;
+export function nextRound(round: string): string {
+  const i = ROUNDS.findIndex((r) => r.toLowerCase() === round.trim().toLowerCase());
+  if (i === ROUNDS.length - 1) return "";
+  return i < 0 ? "Next round" : i < 2 ? "Quarterfinal" : ROUNDS[i + 1];
+}

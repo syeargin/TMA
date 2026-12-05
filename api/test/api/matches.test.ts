@@ -197,3 +197,97 @@ describe("work matches (the team refs)", () => {
     expect(Object.keys(((await bundle(COACH)).matches.fc as MatchDoc).work!).length).toBe(1);
   });
 });
+
+describe("fast match entry", () => {
+  const E = "wc", D1 = "2026-12-12", D2 = "2026-12-13";
+  const url = (p: string) => `/teams/${T}/events/${E}/${p}`;
+  const doc = async () => (await bundle(COACH)).matches[E] as MatchDoc;
+  beforeAll(async () => {
+    await put({ ...keys.event(T, E), type: "Event", eid: E, kind: "tournament", title: "Winter Classic", date: D1, endDate: D2 });
+  });
+
+  it("reads hurried times and orders pools so nobody plays twice in a row", () => {
+    expect(["8", "830", "8:30", "2p", "2:15 pm", "14:00", "12", "13a", "x"].map(M.readTime))
+      .toEqual(["8:00 AM", "8:30 AM", "8:30 AM", "2:00 PM", "2:15 PM", "2:00 PM", "12:00 PM", "", ""]);
+    expect(M.poolOrder(4).map((m) => `${m.a}v${m.b}w${m.w}`)).toEqual(["1v3w2", "2v4w1", "1v4w3", "2v3w4", "3v4w1", "1v2w4"]);
+    for (const size of [3, 5, 6]) {
+      const o = M.poolOrder(size);
+      expect(o.length).toBe((size * (size - 1)) / 2);
+      for (const m of o) expect([m.a, m.b]).not.toContain(m.w);
+      if (size > 3) o.forEach((m, i) => { if (i) expect([o[i - 1].a, o[i - 1].b].some((t) => t === m.a || t === m.b)).toBe(false); });
+    }
+    expect(M.nextRound("Quarterfinal")).toBe("Semifinal");
+    expect(M.nextRound("Final")).toBe("");
+  });
+
+  it("adds a pool's matches at once: ours to play in the first empty rows, ours to work with groups and jobs", async () => {
+    // Row 2 already has something typed in it.
+    expect((await call("PUT", url(`matches/${D1}-2/schedule`), COACH, { opponent: "Placeholder" })).status).toBe(200);
+    const r = await call("POST", url("matches/bulk"), COACH, {
+      date: D1,
+      play: [{ time: "9:00 AM", court: "6", opponent: "Metro 13 Black", format: 2 }, { time: "11:00 AM", court: "6", opponent: "Coastal 13 Red", format: 2 }, { time: "1:00 PM", court: "6", opponent: "Lakeside 13 Gold", format: 2 }],
+      work: [{ time: "8:00 AM", court: "6", matchNo: "1", teams: ["Lakeside 13 Gold", "Coastal 13 Red"] }]
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.matches.map((m: { n: number }) => m.n)).toEqual([1, 3, 4]);
+    const d = await doc();
+    expect(d.slots?.[D1]).toBe(4);
+    expect(d.matches![`${D1}-4`]).toMatchObject({ opponent: "Lakeside 13 Gold", format: 2, sets: [], result: "" });
+    expect(M.workList(d)).toHaveLength(1);
+    expect(M.workList(d)[0]).toMatchObject({ matchNo: "1", auto: true });
+    expect(Object.keys(M.workList(d)[0].jobs ?? {}).length).toBeGreaterThan(0);
+    // Parents and bad input are turned away.
+    expect((await call("POST", url("matches/bulk"), MIA, { date: D1, play: [{ opponent: "X" }] })).status).toBe(403);
+    expect((await call("POST", url("matches/bulk"), COACH, { date: "2026-12-20", play: [{ opponent: "X" }] })).status).toBe(400);
+    expect((await call("POST", url("matches/bulk"), COACH, { date: D1, play: [{ time: "soonish" }] })).status).toBe(400);
+    expect((await call("POST", url("matches/bulk"), COACH, { date: D1 })).status).toBe(400);
+  });
+
+  it("changes a match's time, court and opponent without touching its score, and keeps bracket labels on a score save", async () => {
+    await save(COACH, `${D1}-1`, { time: "9:00 AM", court: "6", opponent: "Metro 13 Black", format: 2, sets: [{ us: 25, them: 20 }, { us: 25, them: 18 }] }, E);
+    const r = await call("PUT", url(`matches/${D1}-1/schedule`), COACH, { time: "9:30 AM", court: "" });
+    expect(r.status).toBe(200);
+    expect(r.body.match).toMatchObject({ time: "9:30 AM", opponent: "Metro 13 Black", result: "W", sets: [{ us: 25, them: 20 }, { us: 25, them: 18 }] });
+    expect(r.body.match.court).toBeUndefined();
+    expect((await call("PUT", url(`matches/${D1}-1/schedule`), COACH, { time: "later" })).status).toBe(400);
+    expect((await call("PUT", url(`matches/${D1}-1/schedule`), MIA, { time: "10:00 AM" })).status).toBe(403);
+    // The tournament's scorekeeper can fix a time too.
+    await call("PUT", url("scorekeeper"), OWNER, { sub: DAN });
+    expect((await call("PUT", url(`matches/${D1}-3/schedule`), DAN, { court: "7" })).status).toBe(200);
+  });
+
+  it("adds the next round: rows that wait on a result, and the one that didn't happen drops off", async () => {
+    const r = await call("POST", url("matches/bulk"), COACH, {
+      date: D2,
+      play: [{ time: "9:00 AM", court: "3", round: "Gold Quarterfinal" }, { time: "10:00 AM", court: "3", round: "Gold Semifinal", ifWe: "win", after: "#0" }],
+      work: [{ time: "10:00 AM", court: "3", round: "Gold Quarterfinal", ifWe: "lose", after: "#0" }]
+    });
+    expect(r.status).toBe(200);
+    const [qf, sf] = r.body.matches;
+    expect(sf).toMatchObject({ ifWe: "win", after: `${D2}-${qf.n}`, round: "Gold Semifinal" });
+    expect(r.body.work[0]).toMatchObject({ ifWe: "lose", after: `${D2}-${qf.n}`, teams: ["", ""] });
+    // Before the quarterfinal is played, both could happen.
+    let d = await doc();
+    expect(M.dropped(d, sf)).toBe(false);
+    // A day nobody had touched keeps just the rows added (no empty starter rows).
+    expect(M.tournamentView(d, [D2]).days[0].rows).toHaveLength(2);
+    expect(M.tournamentView(d, [D2]).days[0].totals.toPlay).toBe(2);
+    // A win: the semifinal stays, the work match drops off; the label survives the score save.
+    await save(COACH, `${D2}-${qf.n}`, { opponent: "Harbor 13", format: 3, sets: [{ us: 25, them: 20 }, { us: 25, them: 22 }] }, E);
+    d = await doc();
+    expect(d.matches![`${D2}-${qf.n}`].round).toBe("Gold Quarterfinal");
+    expect(M.dropped(d, d.matches![`${D2}-${sf.n}`])).toBe(false);
+    expect(M.dropped(d, M.workList(d).find((w) => w.date === D2))).toBe(true);
+    // A loss instead: the semifinal row drops off and isn't counted as still to play.
+    await save(COACH, `${D2}-${qf.n}`, { format: 3, sets: [{ us: 20, them: 25 }, { us: 22, them: 25 }] }, E);
+    d = await doc();
+    const day = M.tournamentView(d, [D2]).days[0];
+    expect(day.rows.find((x) => x.n === sf.n)?.dropped).toBe(true);
+    expect(day.totals).toMatchObject({ played: 1, lost: 1, toPlay: 0 });
+    // A work row waiting for its teams can be saved with them later.
+    const w = M.workList(d).find((x) => x.date === D2)!;
+    const fixed = await call("PUT", url(`work/${w.id}`), COACH, { date: D2, time: "10:00 AM", court: "3", teams: ["Harbor 13", "Summit 13"] });
+    expect(fixed.body.work).toMatchObject({ ifWe: "lose", round: "Gold Quarterfinal", teams: ["Harbor 13", "Summit 13"] });
+    expect((await call("POST", url("matches/bulk"), COACH, { date: D2, play: [{ ifWe: "win", after: "#3" }] })).status).toBe(400);
+  });
+});

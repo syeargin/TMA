@@ -4,7 +4,7 @@ import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { Subject, Subscription } from 'rxjs';
 import { Permission, can as roleCan } from '@shared/permissions';
 import { clubAllows, FEATURES, Feature, isOn, type ClubFeature } from '@shared/features';
-import { ApiError, ApiService, type PlanItemBody } from './api.service';
+import { ApiError, ApiService, type AddMatches, type MatchSchedule, type PlanItemBody } from './api.service';
 import { explain } from './errors';
 import { LiveService } from './live.service';
 import { playbookOf, type DayType, type Playbook, type Wave } from '@shared/dayplans';
@@ -331,6 +331,30 @@ export class TeamStore implements OnDestroy {
   saveWork(eid: string, wid: string, w: Parameters<ApiService['saveWork']>[3], done = 'Saved') { return this.save(done, (t) => this.api.saveWork(t, eid, wid, w)); }
   deleteWork(eid: string, wid: string) { return this.save('Removed', (t) => this.api.deleteWork(t, eid, wid)); }
   saveWorkJobs(eid: string, wid: string, v: Parameters<ApiService['saveWorkJobs']>[3], done = '') { return this.save(done, (t) => this.api.saveWorkJobs(t, eid, wid, v)); }
+  /**
+   * A cell typed into the Matches table: saved without a toast or a reload (the table shows "Saved"),
+   * and put straight into the page so the next row's guesses use it.
+   */
+  async saveMatchSchedule(eid: string, mid: string, m: MatchSchedule): Promise<boolean> {
+    try {
+      const r = await this.api.saveMatchSchedule(this.teamId(), eid, mid, m);
+      this.patchMatches(eid, (d) => ({ ...d, matches: { ...(d.matches ?? {}), [mid]: r.match } }));
+      return true;
+    } catch (err) { this.toast.show(explain(err), true); return false; }
+  }
+  /** A work match changed in the table, the same way. */
+  async saveWorkQuiet(eid: string, wid: string, w: Parameters<ApiService['saveWork']>[3]): Promise<boolean> {
+    try {
+      const r = await this.api.saveWork(this.teamId(), eid, wid, w);
+      this.patchMatches(eid, (d) => ({ ...d, work: { ...(d.work ?? {}), [r.work.id]: r.work } }));
+      return true;
+    } catch (err) { this.toast.show(explain(err), true); return false; }
+  }
+  addMatches(eid: string, b: AddMatches, done: string) { return this.save(done, (t) => this.api.addMatches(t, eid, b)); }
+  private patchMatches(eid: string, fn: (d: MatchDoc) => MatchDoc) {
+    const b = this.bundle();
+    if (b) this.bundle.set({ ...b, matches: { ...(b.matches ?? {}), [eid]: fn(b.matches?.[eid] ?? {}) } });
+  }
   setMatchSlots(eid: string, date: string, slots: number, done: string) { return this.save(done, (t) => this.api.setMatchSlots(t, eid, date, slots)); }
   setScorekeeper(eid: string, sub: string | null) { return this.save(sub ? 'Scorekeeper set' : 'Scorekeeper removed', (t) => this.api.setScorekeeper(t, eid, sub)); }
   saveRefJobs(eid: string, assign: RefAssign, done = '') { return this.save(done, (t) => this.api.saveRefJobs(t, eid, assign)); }

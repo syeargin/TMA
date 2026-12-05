@@ -322,13 +322,14 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "enter-scores", role: "staff", title: "Enter match scores, and choose a scorekeeper",
-    summary: "Fill in each match's time, court, opponent and set scores; add matches; let one parent enter scores too.",
-    keywords: ["score", "scores", "match", "matches", "results", "set", "sets", "win", "loss", "opponent", "court", "pool play", "bracket", "scorekeeper", "stats", "record"],
+    summary: "Type matches straight into the table, fill a whole pool or the next round at once, enter scores, and let one parent enter scores too.",
+    keywords: ["score", "scores", "match", "matches", "results", "set", "sets", "win", "loss", "opponent", "court", "pool play", "pool", "bracket", "next round", "gold", "silver", "playoff", "scorekeeper", "stats", "record", "add matches", "schedule"],
     steps: [
       "Open the tournament from **Tournaments**, then **Matches**. Each day starts with 3 match rows.",
-      "Tap **Enter score** on a match. Fill in the time, court and opponent, pick **2 sets**, **Best of 3** or **Best of 5**, and type each set's score (us–them).",
-      "The outcome fills in from the sets. Change it if the score sheet says otherwise; a 2-set match that ends 1–1 needs you to pick **Win** or **Loss**. Tap **Save match**.",
-      "More matches that day (crossover, bracket)? Tap **Add match**. **Remove** takes away an empty last row.",
+      "Fastest way in: tap **Edit** on a day and type each row's time, court and opponent straight into the table. Each row saves as you leave it, **Enter** moves down, and the next row's time and court are guessed from the one above. Type \"Lakeside v Coastal\" as the opponent for a match the team works.",
+      "Or tap **Add matches**: **One at a time** (tap the time, court and opponent, then **Add · next match**), **Fill from the pool** (the pool's teams, your number, the court and first time add every match you play and work), or **Next round** (pick the bracket and round; it can add what happens if you win and if you lose).",
+      "\"If we win\" and \"if we lose\" rows show as possible until the match before is scored, then the one that didn't happen drops off.",
+      "Tap **Enter score** on a match, pick **2 sets**, **Best of 3** or **Best of 5**, and type each set's score (us–them). The outcome fills in from the sets; a 2-set match that ends 1–1 needs you to pick **Win** or **Loss**. Tap **Save match**.",
       "To let a parent in the stands enter scores, tap **Choose a parent** next to Scorekeeper and pick them. They can enter scores for that tournament only, and see it under **For you** on Home."
     ],
     tips: ["Everything you enter adds up on the **Stats** tab for the whole season."],
