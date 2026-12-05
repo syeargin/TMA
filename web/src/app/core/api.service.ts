@@ -46,6 +46,14 @@ const enc = encodeURIComponent;
 const withHistory = (v: FeedView): FeedView => ({ ...v, version: v.version ?? 0, rules: v.rules ?? null, history: v.history ?? [] });
 
 /** The Teem Hub REST API. Every method resolves with the response body or throws an ApiError. */
+export type MatchSchedule = { time?: string; court?: string; opponent?: string; format?: 2 | 3 | 5 };
+type Planned = { round?: string; ifWe?: 'win' | 'lose'; after?: string };
+export type AddMatches = {
+  date: string;
+  play?: ({ time?: string; court?: string; opponent?: string; format?: 2 | 3 | 5 } & Planned)[];
+  work?: ({ time?: string; court?: string; matchNo?: string; teams?: [string, string] } & Planned)[];
+};
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
@@ -181,6 +189,10 @@ export class ApiService {
   saveWork(teamId: string, eid: string, wid: string, w: { date: string; teams: [string, string]; time?: string; court?: string; matchNo?: string; group?: WorkGroup | null }) { return this.call<{ work: WorkMatch }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}`, w); }
   deleteWork(teamId: string, eid: string, wid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}`); }
   saveWorkJobs(teamId: string, eid: string, wid: string, v: { jobs: RefAssign } | { rotate: true }) { return this.call<{ work: WorkMatch }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/work/${enc(wid)}/jobs`, v); }
+  /** Time, court, opponent or sets format typed into the Matches table; the score stays. */
+  saveMatchSchedule(teamId: string, eid: string, mid: string, m: MatchSchedule) { return this.call<{ match: Match }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}/schedule`, m); }
+  /** Several matches at once: quick add, fill from the pool, the next round. */
+  addMatches(teamId: string, eid: string, b: AddMatches) { return this.call<{ matches: Match[]; work: WorkMatch[] }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/bulk`, b); }
   setMatchSlots(teamId: string, eid: string, date: string, slots: number) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matchslots`, { date, slots }); }
   setScorekeeper(teamId: string, eid: string, sub: string | null) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/scorekeeper`, { sub }); }
   saveRefJobs(teamId: string, eid: string, assign: RefAssign) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/refjobs`, { assign }); }

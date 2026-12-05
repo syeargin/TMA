@@ -1,5 +1,6 @@
 import { Component, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
-import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, matchProblem, minutesOfDay, nextGroup, pointDiff, record, setsWon, suggestedResult, tournamentDays, tournamentView, workList, type Format, type Match, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
+import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, matchProblem, minutesOfDay, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
+import { AddMatches } from './add-matches';
 import { fmt, fmtRange } from '../../core/dates';
 import type { TeamEvent } from '../../core/models';
 import { fullName } from '../../core/me.service';
@@ -8,13 +9,14 @@ import { RouterLink } from '@angular/router';
 import { Sheet } from '../../shared/sheet';
 import { ShareResults, tournamentShare, type ShareCard } from '../stats/share-results';
 
+type DayRow = { n: number; id: string; match: Match | null; dropped?: boolean };
 type Draft = { eid: string; id: string; date: string; n: number; time: string; court: string; opponent: string; format: Format; sets: { us: string; them: string }[]; result: Result | '' };
 const MAX_SETS = 5;
 
 /** A tournament's Matches section: each day's matches, the tournament summary, scores and the scorekeeper. */
 @Component({
   selector: 'th-matches',
-  imports: [Sheet, ShareResults, RouterLink],
+  imports: [Sheet, ShareResults, RouterLink, AddMatches],
   styleUrl: '../stats/matches.css',
   encapsulation: ViewEncapsulation.None,
   template: `
@@ -71,21 +73,74 @@ const MAX_SETS = 5;
           @if (d.totals.played) { <span class="mt-res" [class.w]="d.totals.won > d.totals.lost" [class.l]="d.totals.won < d.totals.lost" [class.t]="d.totals.won === d.totals.lost">{{ rec(d.totals) }}</span> }
           <span class="muted small">{{ d.rows.length }} {{ d.rows.length === 1 ? 'match' : 'matches' }}@if (d.totals.played) { · sets {{ d.totals.setsWon }}–{{ d.totals.setsLost }} }</span>
           <span class="spacer"></span>
-          @if (canWork()) { <button class="btn sm" type="button" (click)="openAdd(d.date)">Add match</button> }
+          @if (staff()) {
+            <button class="btn sm am-wide" type="button" (click)="openHub(d.date, 'pool')">Fill from the pool</button>
+            <button class="btn sm am-wide" type="button" (click)="openHub(d.date, 'round')">Next round</button>
+            <button class="btn sm" type="button" (click)="openHub(d.date, 'one')">Add matches</button>
+          }
+          @else if (canWork()) { <button class="btn sm" type="button" (click)="openAdd(d.date)">Add match</button> }
           @else if (canScore() && d.rows.length < maxSlots) { <button class="btn sm" type="button" (click)="addRow(d.date, d.rows.length)">Add match</button> }
+          @if (canScore()) { <button class="btn sm" type="button" [class.primary]="editing() === d.date" [attr.aria-pressed]="editing() === d.date" (click)="toggleEdit(d.date, d.rows)">{{ editing() === d.date ? 'Done' : 'Edit' }}</button> }
         </div>
         <div class="card-b">
+          @if (editing() === d.date) {
+          <p class="hint" style="margin:0 0 8px">Type straight into the rows; each one saves as you leave it. <b>Enter</b> moves down. Grey times and courts are guesses from the row above. Type “Team v Team” as the opponent for a match we work.</p>
+          <div class="table-wrap">
+            <table class="mt-table mt-edit">
+              <thead><tr><th>#</th><th>Time</th><th>Court</th><th>Kind</th><th>Opponent</th><th>Sets</th><th><span class="sr-only">Saved</span></th></tr></thead>
+              <tbody>
+                @for (x of editRows(d.date, d.rows); track x.key; let i = $index) {
+                  @if (x.work; as w) {
+                    <tr class="mt-work">
+                      <td class="muted tn e-n">{{ w.matchNo || '' }}</td>
+                      <td class="e-time"><input class="mt-cell tn" [attr.data-cell]="d.date + ':' + i + ':time'" [value]="w.time ?? ''" [placeholder]="x.guess.time" aria-label="Time" [disabled]="!canWork()" (change)="cellWork(w, 'time', $event)" (keydown.enter)="down($event, d.date, i, 'time', d.rows.length)"></td>
+                      <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="w.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" [disabled]="!canWork()" (change)="cellWork(w, 'court', $event)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
+                      <td class="e-kind"><span class="mt-kind work">We work</span></td>
+                      <td class="e-opp"><input class="mt-cell" [attr.data-cell]="d.date + ':' + i + ':opp'" [value]="teamsOf(w)" placeholder="Team v Team" aria-label="Teams playing" [attr.list]="'mt-teams-e'" [disabled]="!canWork()" (change)="cellWork(w, 'teams', $event)" (keydown.enter)="down($event, d.date, i, 'opp', d.rows.length)">
+                        @if (w.round || w.ifWe) { <div class="mt-meta2">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }@if (w.ifWe) { <span class="mt-if">{{ ifText(w) }}</span> }</div> }</td>
+                      <td class="e-sets"></td>
+                      <td class="mt-state small e-st">{{ cellState()[w.id] ?? '' }}</td>
+                    </tr>
+                  } @else {
+                    @let r = x.row!;
+                    <tr [class.mt-gone]="r.dropped">
+                      <td class="muted tn e-n">{{ r.n }}</td>
+                      <td class="e-time"><input class="mt-cell tn" [attr.data-cell]="d.date + ':' + i + ':time'" [value]="r.match?.time ?? ''" [placeholder]="x.guess.time" aria-label="Time" (change)="cellPlay(d.date, r, 'time', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'time', d.rows.length)"></td>
+                      <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="r.match?.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" (change)="cellPlay(d.date, r, 'court', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
+                      <td class="e-kind"><span class="mt-kind">We play</span></td>
+                      <td class="e-opp"><input class="mt-cell" [attr.data-cell]="d.date + ':' + i + ':opp'" [value]="r.match?.opponent ?? ''" [placeholder]="r.match?.round ? 'Opponent TBD' : 'Opponent'" aria-label="Opponent" [attr.list]="'mt-teams-e'" (change)="cellPlay(d.date, r, 'opponent', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'opp', d.rows.length)">
+                        @if (r.match?.round || r.match?.ifWe || r.dropped) { <div class="mt-meta2">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (r.match?.ifWe) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }</div> }</td>
+                      <td class="e-sets"><select class="mt-cell sm" aria-label="Number of sets" [disabled]="!!r.match?.sets?.length" (change)="cellPlay(d.date, r, 'format', $event, x.guess)">
+                        @for (o of formats; track o) { <option [value]="o" [selected]="(r.match?.format ?? lastFormatOf(d.date)) === o">{{ formatLabel(o) }}</option> }
+                      </select></td>
+                      <td class="mt-state small e-st">{{ cellState()[r.id] ?? '' }}</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+            <datalist id="mt-teams-e">@for (t of knownTeams(); track t) { <option [value]="t"></option> }</datalist>
+          </div>
+          <div class="row" style="margin-top:8px">
+            @if (d.rows.length < maxSlots) {
+              <button class="btn sm" type="button" (click)="addRows(d.date, d.rows.length, 1)">+ Add 1</button>
+              @if (d.rows.length + 3 <= maxSlots) { <button class="btn sm" type="button" (click)="addRows(d.date, d.rows.length, 3)">+ Add 3</button> }
+            }
+            <span class="spacer"></span>
+            <button class="btn sm primary" type="button" (click)="toggleEdit(d.date, d.rows)">Done</button>
+          </div>
+          } @else {
           <div class="table-wrap">
             <table class="mt-table">
               <thead><tr><th>#</th><th>Time</th><th>Court</th><th>Opponent</th><th>Set scores (us–them)</th><th>Sets</th><th>Result</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (x of merged(d.date, d.rows); track x.key) {
                   @if (x.work; as w) {
-                    <tr class="mt-work">
+                    <tr class="mt-work" [class.mt-gone]="isDropped(w)">
                       <td class="muted tn c-n">{{ w.matchNo || '' }}</td>
                       <td class="tn c-hide">@if (w.time) { {{ w.time }} } @else { <span class="muted">TBD</span> }</td>
                       <td class="c-hide">@if (w.court) { Ct {{ w.court }} } @else { <span class="muted">–</span> }</td>
-                      <td class="c-opp"><span class="mt-kind work">We work</span> <b>{{ teamsOf(w) }}</b>
+                      <td class="c-opp">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
                         <div class="mt-meta muted small">{{ w.time || 'Time TBD' }}@if (w.court) { · Ct {{ w.court }} }</div></td>
                       <td colspan="3" class="c-sets"><span class="mt-grp" [class]="'mt-grp g-' + w.group">{{ groupLabel(w.group) }}</span>@if (w.auto) { <span class="muted small"> auto</span> }
                         @if (jobSummary(w); as js) { <div class="muted small">{{ js }}</div> }</td>
@@ -96,11 +151,12 @@ const MAX_SETS = 5;
                     </tr>
                   } @else {
                   @let r = x.row!;
-                  <tr [class.mt-next]="nextRow()?.id === r.id">
+                  <tr [class.mt-next]="nextRow()?.id === r.id" [class.mt-gone]="r.dropped">
                     <td class="muted tn c-n">{{ r.n }}</td>
                     <td class="tn c-hide">@if (r.match?.time) { {{ r.match!.time }} } @else { <span class="muted">TBD</span> }</td>
                     <td class="c-hide">@if (r.match?.court) { Ct {{ r.match!.court }} } @else { <span class="muted">–</span> }</td>
-                    <td class="c-opp">@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
+                    <td class="c-opp">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
+                      @if (r.match?.ifWe) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }
                       <div class="mt-meta muted small">{{ r.match?.time || 'Time TBD' }}@if (r.match?.court) { · Ct {{ r.match!.court }} }</div></td>
                     <td class="c-sets">
                       @if (r.match?.sets?.length) {
@@ -127,7 +183,8 @@ const MAX_SETS = 5;
               </tbody>
             </table>
           </div>
-          @if (canScore() && $first) { <p class="hint" style="margin:0">Each day starts with 3 match rows. Use “Add match” for more.</p> }
+          @if (canScore() && $first) { <p class="hint" style="margin:0">Tap <b>Edit</b> to type times, courts and opponents straight into the rows. @if (staff()) { <b>Add matches</b> adds them one at a time, a whole pool, or the next round.}</p> }
+          }
         </div>
       </section>
     }
@@ -253,6 +310,10 @@ const MAX_SETS = 5;
       </th-sheet>
     }
 
+    @if (staff()) {
+      <th-add-matches [event]="event()" [open]="!!hub()" [start]="hub()?.date ?? ''" [startMode]="hub()?.mode ?? 'one'" (closed)="hub.set(null)" />
+    }
+
     <th-share-results [open]="shareOpen()" (closed)="shareOpen.set(false)" [card]="shareCard()" />
   `
 })
@@ -279,7 +340,7 @@ export class Matches {
   readonly keeperName = computed(() => this.store.authorName(this.doc()?.scorekeeper));
   /** The first row without a result: "Enter next score". */
   readonly nextRow = computed(() => {
-    for (const d of this.view().days) for (const r of d.rows) if (!r.match?.result) return { ...r, date: d.date };
+    for (const d of this.view().days) for (const r of d.rows) if (!r.match?.result && !r.dropped) return { ...r, date: d.date };
     return null;
   });
   /** Parents on the team, for the scorekeeper list, with whether their family is going. */
@@ -309,7 +370,7 @@ export class Matches {
     this.draft.set({ eid: this.event().eid, id, date, n, time: m?.time ?? '', court: m?.court ?? '', opponent: m?.opponent ?? '', format, sets, result: m?.result ?? '' });
   }
   /** New matches start with the format of the day's last entered one (pool play is often 2 sets). */
-  private lastFormat(date: string): Format {
+  lastFormat(date: string): Format {
     const ms = Object.values(this.doc()?.matches ?? {}).filter((m) => m.date === date).sort((a, b) => b.n - a.n);
     return (ms[0]?.format ?? 3) as Format;
   }
@@ -382,14 +443,118 @@ export class Matches {
   /** Teams already typed on this tournament (opponents and work matches), for the team pickers. */
   readonly knownTeams = computed(() => [...new Set([...Object.values(this.doc()?.matches ?? {}).map((m) => m.opponent ?? ''), ...this.works().flatMap((w) => w.teams)].map((t) => t.trim()).filter(Boolean))].sort());
   /** One day's rows, playing and working, in time order (rows without a time keep their place). */
-  merged(date: string, rows: { n: number; id: string; match: Match | null }[]) {
+  merged(date: string, rows: DayRow[]) {
     const key = (t: string | undefined, i: number) => minutesOfDay(t) ?? 10000 + i;
+    // A row that didn't happen ("if we win" after a loss) is shown to staff, faded; families don't see it.
+    const show = this.staff() || this.canScore();
     const out = [
-      ...rows.map((r, i) => ({ key: r.id, k: key(r.match?.time, i), row: r, work: null as WorkMatch | null })),
-      ...this.works().filter((w) => w.date === date).map((w, i) => ({ key: w.id, k: key(w.time, i + 0.5), row: null, work: w }))
+      ...rows.filter((r) => show || !r.dropped).map((r, i) => ({ key: r.id, k: key(r.match?.time, i), row: r as DayRow | null, work: null as WorkMatch | null })),
+      ...this.works().filter((w) => w.date === date && (show || !this.isDropped(w))).map((w, i) => ({ key: w.id, k: key(w.time, i + 0.5), row: null, work: w }))
     ];
     return out.sort((a, b) => a.k - b.k);
   }
+  isDropped(x: Planned) { return dropped(this.doc(), x); }
+  /** "If we win the Gold Quarterfinal" */
+  ifText(x: Planned) {
+    const d = x.after ? this.doc()?.matches?.[x.after] : undefined;
+    const what = d?.round ? `the ${d.round}` : d?.opponent ? `vs ${d.opponent}` : d ? `match ${d.n}` : 'the match before';
+    return `If we ${x.ifWe} ${what}`;
+  }
+
+  // ----- typing into the table (fast match entry) -----
+  readonly editing = signal<string | null>(null);
+  /** Row order when Edit was tapped, so rows don't jump while times are being typed. */
+  private readonly editOrder = signal<string[]>([]);
+  readonly cellState = signal<Record<string, string>>({});
+  readonly hub = signal<{ date: string; mode: 'one' | 'pool' | 'round' } | null>(null);
+  openHub(date: string, mode: 'one' | 'pool' | 'round') { this.hub.set({ date, mode }); }
+  toggleEdit(date: string, rows: DayRow[]) {
+    if (this.editing() === date) { this.editing.set(null); return; }
+    this.editOrder.set(this.merged(date, rows).map((x) => x.key));
+    this.cellState.set({});
+    this.editing.set(date);
+  }
+  /** The rows in their order when Edit was tapped (new ones at the end), each with a guessed time and court. */
+  editRows(date: string, rows: DayRow[]) {
+    const order = this.editOrder();
+    const pos = (k: string, i: number) => { const j = order.indexOf(k); return j < 0 ? 1000 + i : j; };
+    const list = this.merged(date, rows).map((x, i) => ({ ...x, p: pos(x.key, i) })).sort((a, b) => a.p - b.p);
+    let last: number | null = null, court = '';
+    return list.map((x) => {
+      const time = x.work ? x.work.time : x.row?.match?.time;
+      const c = x.work ? x.work.court : x.row?.match?.court;
+      const guess = { time: time ? '' : last === null ? '8:00 AM' : timeText(last + 60), court: c ? '' : court };
+      const m = minutesOfDay(time);
+      last = m ?? (last === null ? null : last + 60);
+      if (c) court = c;
+      return { ...x, guess };
+    });
+  }
+  lastFormatOf(date: string) { return this.lastFormat(date); }
+  private mark(id: string, v: string) { this.cellState.update((s) => ({ ...s, [id]: v })); }
+  async cellPlay(date: string, r: DayRow, field: 'time' | 'court' | 'opponent' | 'format', ev: Event, guess: { time: string; court: string }) {
+    const el = ev.target as HTMLInputElement;
+    let v = el.value.trim();
+    if (field === 'time' && v) {
+      const t = readTime(v);
+      if (!t) { this.mark(r.id, 'Use a time like 8:00 AM'); return; }
+      v = t; el.value = t;
+    }
+    // "Lakeside v Coastal" typed as the opponent: it's a match we work.
+    const vs = field === 'opponent' ? /^(.+?)\s+v(?:s)?\.?\s+(.+)$/i.exec(v) : null;
+    if (vs && this.canWork()) {
+      if (r.match?.result) { this.mark(r.id, 'Has a score: clear it first'); return; }
+      this.mark(r.id, 'Saving…');
+      const ok = await this.store.saveWorkQuiet(this.event().eid, 'new', { date, teams: [vs[1].trim(), vs[2].trim()], time: r.match?.time || guess.time || undefined, court: r.match?.court || guess.court || undefined });
+      if (ok && r.match) await this.store.clearMatch(this.event().eid, r.id);
+      el.value = '';
+      this.mark(r.id, ok ? 'Moved to a match we work' : 'Not saved');
+      return;
+    }
+    const body: Record<string, string | number> = { [field]: field === 'format' ? Number(v) : v };
+    if (!r.match) {
+      // A new row takes the guessed time and court unless they were typed.
+      if (field !== 'time' && guess.time) body['time'] = guess.time;
+      if (field !== 'court' && guess.court) body['court'] = guess.court;
+      if (field !== 'format') body['format'] = this.lastFormat(date);
+      if (field !== 'format' && !v) return;
+    } else if ((r.match as Record<string, unknown>)[field] === body[field] || (field !== 'format' && !v && !(r.match as Record<string, unknown>)[field])) return;
+    this.mark(r.id, 'Saving…');
+    const ok = await this.store.saveMatchSchedule(this.event().eid, r.id, body);
+    this.mark(r.id, ok ? '✓ Saved' : 'Not saved');
+  }
+  async cellWork(w: WorkMatch, field: 'time' | 'court' | 'teams', ev: Event) {
+    const el = ev.target as HTMLInputElement;
+    let v = el.value.trim();
+    if (field === 'time' && v) {
+      const t = readTime(v);
+      if (!t) { this.mark(w.id, 'Use a time like 8:00 AM'); return; }
+      v = t; el.value = t;
+    }
+    const parts = /^(.+?)\s+v(?:s)?\.?\s+(.+)$/i.exec(v);
+    const teams: [string, string] = field === 'teams' ? (parts ? [parts[1].trim(), parts[2].trim()] : [v, '']) : w.teams;
+    if (field === 'teams' && !teams[0] && !teams[1] && !w.round && !w.ifWe) { this.mark(w.id, 'Enter the teams'); return; }
+    this.mark(w.id, 'Saving…');
+    const ok = await this.store.saveWorkQuiet(this.event().eid, w.id, {
+      date: w.date, teams,
+      time: (field === 'time' ? v : w.time) || undefined, court: (field === 'court' ? v : w.court) || undefined, matchNo: w.matchNo || undefined
+    });
+    this.mark(w.id, ok ? '✓ Saved' : 'Not saved');
+  }
+  /** Enter: on to the same cell in the next row, adding a row at the bottom. */
+  async down(ev: Event, date: string, i: number, field: string, rows: number) {
+    ev.preventDefault();
+    (ev.target as HTMLElement).blur();
+    const find = () => document.querySelector<HTMLInputElement>(`[data-cell="${date}:${i + 1}:${field}"]`);
+    let next = find();
+    if (!next && rows < this.maxSlots && this.canScore()) {
+      await this.store.setMatchSlots(this.event().eid, date, rows + 1, '');
+      await new Promise((r) => setTimeout(r, 50));
+      next = find();
+    }
+    next?.focus();
+  }
+  addRows(date: string, rows: number, k: number) { void this.store.setMatchSlots(this.event().eid, date, Math.min(this.maxSlots, rows + k), k === 1 ? 'Row added' : 'Rows added'); }
   playRows(date: string) { return this.view().days.find((d) => d.date === date)?.rows.length ?? 0; }
 
   readonly work = signal<{ id: string; kind: 'play' | 'work'; date: string; a: string; b: string; time: string; court: string; matchNo: string; group: WorkGroup | null } | null>(null);

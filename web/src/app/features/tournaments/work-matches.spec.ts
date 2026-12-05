@@ -22,7 +22,7 @@ const doc: MatchDoc = {
 function fake(roles: string[]) {
   const store = {
     teamId: signal('t13'), teamName: () => 'Test 13', club: () => null, readOnly: () => false, has: () => true,
-    can: (p: string) => (p === 'scores' || p === 'refjobs') && roles.includes('coach'),
+    can: (p: string) => (p === 'scores' && roles.includes('coach')) || (p === 'refjobs' && (roles.includes('coach') || roles.includes('refs'))),
     you: () => ({ sub: 'u', roles, pid: 'p1' }), matches: () => ({ wc: doc }), tournaments: () => [wc],
     canScore: () => roles.includes('coach'), authorName: () => '', members: () => [],
     players: () => [{ pid: 'p1', first: 'Ava' }, { pid: 'p2', first: 'Bea', refTeam: 'B' }],
@@ -50,8 +50,8 @@ describe('matches the team works', () => {
     expect(text(f.nativeElement)).toContain('The next one goes to Group B');
   });
 
-  it('adds a match the team works, leaving the group to auto', async () => {
-    const store = fake(['coach']);
+  it('adds a match the team works, leaving the group to auto (someone who only manages ref jobs)', async () => {
+    const store = fake(['refs']);
     const f = TestBed.createComponent(Matches);
     f.componentRef.setInput('event', wc);
     f.detectChanges();
