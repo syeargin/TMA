@@ -96,7 +96,7 @@
                 <div class="row small" style="gap:6px;flex-wrap:wrap">
                   <span class="pill p-sched">{{ when(a.publishAt!) }}</span>
                   @if (a.pinned) { <span class="pin">Pinned</span> }
-                  <span class="muted">{{ store.authorName(a.by) || a.byName }}@if (a.emailOnPublish) { · emails the team when it goes up }@if (a.downAt) { · down {{ when(a.downAt) }}}</span>
+                  <span class="muted">{{ store.authorName(a.by) || a.byName }}@if (a.emailOnPublish) { · emails the team when it goes up }@if (a.urgent) { · texts families when it goes up }@if (a.downAt) { · down {{ when(a.downAt) }}}</span>
                 </div>
                 @if (a.title) { <h3 class="ann-t">{{ a.title }}</h3> }
                 <p class="txt">{{ a.text }}</p>
@@ -118,7 +118,7 @@
             @if (a.title) { <h3 class="ann-t">{{ a.title }}</h3> }
             <p class="txt">{{ a.text }}</p>
             <div class="row small muted" style="margin-top:6px">
-              <span>{{ store.authorName(a.by) || a.byName }}@if (annDate(a)) { · {{ annDate(a) }}}@if (store.can('announce') && a.downAt) { · down {{ when(a.downAt) }}}</span>
+              <span>{{ store.authorName(a.by) || a.byName }}@if (annDate(a)) { · {{ annDate(a) }}}@if (store.can('announce') && a.downAt) { · down {{ when(a.downAt) }}}@if (store.can('announce') && a.textedAt) { · texted {{ a.textedCount ?? 0 }} }</span>
               @if (store.can('announce')) {
                 <span class="spacer"></span>
                 <button class="link-btn small" type="button" (click)="togglePin(a)">{{ a.pinned ? 'Unpin' : 'Pin' }}</button>
@@ -212,6 +212,24 @@
     <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="pinned"> Pin to the top</label>
     @if (store.emailPosts() && !annEmailed()) {
       <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="email"> {{ annForm.controls.mode.value === 'schedule' && !annLive() ? 'Also email the team when it goes up' : 'Also email the team' }}</label>
+    }
+    @if (store.textsOn() && !annEditing()?.textedAt) {
+      <label class="checks" style="flex-direction:row"><input type="checkbox" formControlName="urgent" (change)="urgentReach()"> Urgent: text families</label>
+      @if (!annForm.controls.urgent.value) { <span class="hint" style="margin-top:-6px">For news that can't wait, like a gym closing.</span> }
+      @if (annForm.controls.urgent.value) {
+        @if (urgentPlan(); as p) {
+          <p class="hint" role="status" [class.warn]="!!p.reason">
+            @switch (p.reason) {
+              @case ('nobody') { Nobody on the team has text alerts on yet, so nothing would be texted. }
+              @case ('cap') { This needs {{ p.reach }} texts and the club has {{ p.left }} left this week. }
+              @case ('club') { Your club doesn't include text alerts. }
+              @default {
+                {{ urgentWhen(p) }} {{ p.left }} texts left for the club this week.
+              }
+            }
+          </p>
+        }
+      }
     }
     @if (annError()) { <p class="hint warn" role="alert">{{ annError() }}</p> }
     @if (annPassed()) {

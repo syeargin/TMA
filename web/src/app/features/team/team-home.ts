@@ -6,7 +6,8 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { addDays, daysUntil, fmt, fmtRange, newId, pd, today } from '../../core/dates';
 import { orderByLabel, taskStart } from '../../core/tournament';
-import type { Announcement, AnnouncementInput } from '../../core/models';
+import type { Announcement, AnnouncementInput, TextPlan } from '../../core/models';
+import { ApiService } from '../../core/api.service';
 import { annPast, annScheduled, annUp, fmtWhen, localInputs, zoneName, zonedMs } from '../../core/ann-time';
 import { money, pending } from '../../core/money';
 import { ScheduleItem, takesRsvp } from '../../core/schedule';
@@ -27,6 +28,7 @@ interface Contact { name: string; role: string; phone?: string }
 })
 export class TeamHome implements OnDestroy {
   readonly store = inject(TeamStore);
+  private readonly api = inject(ApiService);
   private readonly fb = inject(NonNullableFormBuilder);
   readonly fmt = fmt;
   readonly fmtRange = fmtRange;
@@ -214,7 +216,7 @@ export class TeamHome implements OnDestroy {
   readonly annLive = computed(() => { const a = this.annEditing(); return !!a && !annScheduled(a); });
   readonly annEmailed = computed(() => !!this.annEditing()?.emailedAt);
   readonly confirmDelete = signal<string | null>(null);
-  readonly annForm = this.fb.group({ title: '', text: '', pinned: false, email: false, mode: 'now' as 'now' | 'schedule', date: '', time: '07:00', until: false, downDate: '', downTime: '23:59' });
+  readonly annForm = this.fb.group({ title: '', text: '', pinned: false, email: false, urgent: false, mode: 'now' as 'now' | 'schedule', date: '', time: '07:00', until: false, downDate: '', downTime: '23:59' });
   submitLabel() {
     const v = this.annForm.getRawValue();
     if (this.annEditing()) return 'Save';
@@ -223,16 +225,30 @@ export class TeamHome implements OnDestroy {
 
   postAnnouncement() {
     this.annEditing.set(null);
-    this.annForm.reset({ title: '', text: '', pinned: false, email: false, mode: 'now', date: addDays(today(), 1), time: '07:00', until: false, downDate: '', downTime: '23:59' });
+    this.urgentPlan.set(null);
+    this.annForm.reset({ title: '', text: '', pinned: false, email: false, urgent: false, mode: 'now', date: addDays(today(), 1), time: '07:00', until: false, downDate: '', downTime: '23:59' });
     this.annError.set(''); this.annPassed.set(false);
     this.annOpen.set(true);
+  }
+  /** Who an urgent text would reach, shown under the box. */
+  readonly urgentPlan = signal<TextPlan | null>(null);
+  async urgentReach() {
+    if (!this.annForm.controls.urgent.value) return;
+    const v = this.annForm.getRawValue();
+    try { this.urgentPlan.set(await this.api.previewUrgentText(this.store.teamId(), { title: v.title, text: v.text })); } catch { this.urgentPlan.set(null); }
+  }
+  urgentWhen(p: TextPlan) {
+    const who = `Texts ${p.reach} ${p.reach === 1 ? 'person' : 'people'}`;
+    if (this.annForm.controls.mode.value === 'schedule' && !this.annLive()) return `${who} when it goes up.`;
+    return p.quiet ? `${who} at ${p.sendsAt} (no texts 9 PM to 6 AM).` : `${who} right away.`;
   }
   editAnnouncement(a: Announcement) {
     const tz = this.store.timeZone();
     const up = a.publishAt && annScheduled(a) ? localInputs(a.publishAt, tz) : { date: addDays(today(), 1), time: '07:00' };
     const down = a.downAt ? localInputs(a.downAt, tz) : { date: '', time: '23:59' };
     this.annEditing.set(a);
-    this.annForm.reset({ title: a.title ?? '', text: a.text, pinned: !!a.pinned, email: !!a.emailOnPublish, mode: annScheduled(a) ? 'schedule' : 'now',
+    this.urgentPlan.set(null);
+    this.annForm.reset({ title: a.title ?? '', text: a.text, pinned: !!a.pinned, email: !!a.emailOnPublish, urgent: !!a.urgent && !a.textedAt, mode: annScheduled(a) ? 'schedule' : 'now',
       date: up.date, time: up.time, until: !!a.downAt, downDate: down.date, downTime: down.time });
     this.annError.set(''); this.annPassed.set(false);
     this.annOpen.set(true);
@@ -255,6 +271,7 @@ export class TeamHome implements OnDestroy {
     }
     const body: AnnouncementInput = {
       title: v.title.trim(), text: v.text.trim(), pinned: v.pinned, email: this.store.emailPosts() && !this.annEmailed() && v.email,
+      ...(this.store.textsOn() && !this.annEditing()?.textedAt ? { urgent: v.urgent } : {}),
       ...(this.annLive() ? {} : { publishAt: schedule ? `${v.date}T${v.time}` : null }),
       downAt: v.until ? `${v.downDate}T${v.downTime}` : editing?.downAt ? null : undefined
     };

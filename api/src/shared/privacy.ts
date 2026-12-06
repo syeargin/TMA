@@ -26,7 +26,9 @@ export const SMS = {
   replies: {
     confirm: "Teem Hub: text alerts are on for your teams. Usually 1-5 msgs/wk. Msg & data rates may apply. Reply HELP for help, STOP to stop.",
     help: "Teem Hub alerts: team changes, game-day and duty reminders. Usually 1-5 msgs/wk. Msg & data rates may apply. Help: support@teemhub.net. Reply STOP to stop.",
-    stop: "Teem Hub: you're unsubscribed and won't get more texts. Reply START to turn alerts back on.",
+    // On a toll-free number the carriers send the STOP and UNSTOP replies themselves and their words
+    // can't be changed; these are what the site says about them (help, the Account page).
+    stop: "Teem Hub: you're unsubscribed and won't get more texts. Reply UNSTOP to turn alerts back on.",
     start: "Teem Hub: text alerts are back on. Msg & data rates may apply. Reply HELP for help, STOP to stop."
   }
 } as const;

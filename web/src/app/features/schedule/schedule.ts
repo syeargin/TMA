@@ -10,6 +10,7 @@ import { AddToCalendar } from '../../shared/add-to-calendar';
 import { EditMode, EventForm } from './event-form';
 import { KindPill, RsvpButtons, RsvpCounts } from './rsvp';
 import { MapLink } from '../../shared/map-link';
+import { TextFamilies } from './text-families';
 
 type Filter = 'all' | 'practice' | 'tournament' | 'event';
 type Range = '8w' | 'season';
@@ -30,7 +31,7 @@ export interface MonthCell { date: string; inMonth: boolean; isToday: boolean; i
 
 @Component({
   selector: 'th-schedule',
-  imports: [NgTemplateOutlet, RouterLink, AddToCalendar, EventForm, MapLink, KindPill, RsvpButtons, RsvpCounts],
+  imports: [NgTemplateOutlet, RouterLink, AddToCalendar, EventForm, MapLink, KindPill, RsvpButtons, RsvpCounts, TextFamilies],
   templateUrl: './schedule.html'
 })
 export class Schedule {
@@ -211,8 +212,19 @@ export class Schedule {
     this.editAt.set(it.date);
     this.eventOpen.set(true);
   }
-  toggleCancelled(it: ScheduleItem) {
-    if (it.practice) void this.store.setPracticeCancelled(it.key, !it.cancelled);
-    else if (it.event && it.series) void this.store.setOccurrenceCancelled(it.event, it.date, !it.cancelled);
+  async toggleCancelled(it: ScheduleItem) {
+    const cancel = !it.cancelled;
+    const ok = it.practice ? await this.store.setPracticeCancelled(it.key, cancel)
+      : it.event && it.series ? await this.store.setOccurrenceCancelled(it.event, it.date, cancel) : false;
+    // Cancelled something coming up: offer to text families straight away.
+    if (ok && cancel && this.textable(it)) this.textFamilies(it, 'cancelled');
+  }
+
+  // ----- texting families (Messaging M4) -----
+  readonly textFor = signal<{ key: string; change: 'cancelled' | 'changed'; label: string } | null>(null);
+  /** Dates in the next two weeks, when the team can text. */
+  textable(it: ScheduleItem) { return this.store.textsOn() && this.store.can('schedule') && it.end >= today() && it.date <= addDays(today(), 14); }
+  textFamilies(it: ScheduleItem, change: 'cancelled' | 'changed' = it.cancelled ? 'cancelled' : 'changed') {
+    this.textFor.set({ key: it.key, change, label: `${fmt(it.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${it.title}` });
   }
 }

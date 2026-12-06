@@ -1,5 +1,6 @@
 import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
+import { sendUrgentText } from "../../lib/sms/alerts.js";
 import { ddb, TABLE } from "../../lib/db.js";
 import { notifyAnnouncement } from "../../lib/comms/events.js";
 import { getComms, zoneOf } from "../../lib/comms/planner.js";
@@ -105,6 +106,8 @@ const announcementSchema = z.object({
   pinned: z.boolean().optional(),
   /** "Also email the team" (Messaging M2b). */
   email: z.boolean().default(false),
+  /** "Urgent: text families" (Messaging M4): texts the post when it goes up. Left out keeps what was chosen. */
+  urgent: z.boolean().optional(),
   /** Goes up then. Left out keeps the saved time; null (or a time already passed) goes up now. */
   publishAt: localTime.nullable().optional(),
   /** Comes down then, to Past posts. null: stays up. */
@@ -390,7 +393,7 @@ export function contentRoutes(r: Router) {
     const a = await loadAccess(caller, checkId(params.teamId, "team"));
     a.require("announce");
     const aid = checkId(params.aid, "announcement");
-    const { email, publishAt, downAt, ...b } = parseBody(announcementSchema, body);
+    const { email, urgent, publishAt, downAt, ...b } = parseBody(announcementSchema, body);
     const existing = await getItem(keys.announcement(a.teamId, aid));
     const tz = zoneOf(await getComms(a.teamId));
     const toUtc = (local: string) => zonedInstant(local.slice(0, 10), local.slice(11), tz).toISOString();
@@ -404,16 +407,23 @@ export function contentRoutes(r: Router) {
     if (down && Date.parse(down) <= Math.max(nowMs, up ? Date.parse(up) : 0)) throw badRequest("The take-down time needs to be after it goes up.");
     // Its date is when it goes up: a scheduled post's, or now for one that goes up now.
     const at = scheduled ? up! : existing && !wasScheduled ? String(existing.at ?? now()) : now();
-    const keep = existing?.emailedAt ? { emailedAt: existing.emailedAt, emailedBy: existing.emailedBy } : {};
+    const keep = {
+      ...(existing?.emailedAt ? { emailedAt: existing.emailedAt, emailedBy: existing.emailedBy } : {}),
+      ...(existing?.textedAt ? { textedAt: existing.textedAt, textedCount: existing.textedCount } : {})
+    };
+    const textIt = urgent ?? !!existing?.urgent;
     const item = { ...keys.announcement(a.teamId, aid), type: "Announcement", text: b.text,
       title: b.title !== undefined ? b.title || undefined : existing?.title, pinned: b.pinned ?? !!existing?.pinned,
-      publishAt: up, downAt: down, emailOnPublish: scheduled ? email : undefined,
+      publishAt: up, downAt: down, emailOnPublish: scheduled ? email : undefined, urgent: textIt || undefined,
       ...keep, by: existing?.by ?? caller.sub, at, GSI2PK: `TEAM#${a.teamId}#ANN`, GSI2SK: `${at}#${aid}`, updatedAt: now() };
     await putItem(item);
     await syncAnnTimers(a.teamId, aid, existing, item, nowMs);
-    if (!email || scheduled) return json(200, { aid, scheduled });
+    // Texted once, when it goes up: now, or at its time (lib/announcements.ts).
+    const texts = textIt && !scheduled && !existing?.textedAt ? await sendUrgentText(a.teamId, a.clubId, aid, caller.sub) : undefined;
+    const textOut = texts ? { texted: texts.texted, textHeld: texts.held, ...(texts.reason ? { textReason: texts.reason } : {}) } : {};
+    if (!email || scheduled) return json(200, { aid, scheduled, ...textOut });
     const sent = await notifyAnnouncement(a.teamId, a.clubId, aid, caller.sub);
-    return json(200, { aid, scheduled, ...sent });
+    return json(200, { aid, scheduled, ...sent, ...textOut });
   });
 
   r.on("DELETE", "/teams/{teamId}/announcements/{aid}", async ({ caller, params }) => {

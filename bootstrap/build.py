@@ -221,6 +221,13 @@ def env_block(E, env):
             Effect: Allow
             Action: lambda:InvokeFunction
             Resource: !Sub "arn:aws:lambda:${{AWS::Region}}:${{AWS::AccountId}}:function:${{AppPrefix}}-{env}-*"
+          # Text alerts (Messaging M4): the sender sends from the account's toll-free number.
+          - Sid: SendTexts
+            Effect: Allow
+            Action: sms-voice:SendTextMessage
+            Resource:
+              - !Sub "arn:aws:sms-voice:${{AWS::Region}}:${{AWS::AccountId}}:phone-number/*"
+              - !Sub "arn:aws:sms-voice:${{AWS::Region}}:${{AWS::AccountId}}:opt-out-list/*"
 
   # The role CloudFormation uses for the {env} stack. Resources with predictable names are limited
   # to {env}'s names. Cognito, API Gateway and CloudFront ids are random, so those rights can't be

@@ -209,9 +209,16 @@ export interface Announcement {
   /** Comes down then, to Past posts (UTC). */ downAt?: string;
   /** Emails the team when it goes up. */ emailOnPublish?: boolean;
   emailedAt?: string;
+  /** "Urgent: text families" (Messaging M4), and how many it texted once it went up. */
+  urgent?: boolean; textedAt?: string; textedCount?: number; textResult?: TextReason;
 }
 /** PUT /teams/:id/announcements/:aid. Times are the team's local time, "2026-12-08T07:00"; null clears. */
-export interface AnnouncementInput { title?: string; text: string; pinned?: boolean; email?: boolean; publishAt?: string | null; downAt?: string | null }
+export interface AnnouncementInput { title?: string; text: string; pinned?: boolean; email?: boolean; urgent?: boolean; publishAt?: string | null; downAt?: string | null }
+/** Why a text didn't go: texting isn't live, the club doesn't include it, nobody has texts on, the week's allowance is used, it already went, or the date is too far off. */
+export type TextReason = 'not-live' | 'club' | 'nobody' | 'cap' | 'already' | 'past';
+/** What a text would say and reach (POST …/texts/…/preview). */
+export interface TextPlan { live: boolean; allowed: boolean; text: string; reach: number; left: number; quiet: boolean; sendsAt?: string; reason?: TextReason }
+export interface TextResult { texted: number; held: boolean; reason?: TextReason }
 
 /** GET /teams/:id — everything the caller may see about one team. */
 export interface TeamBundle {
@@ -219,6 +226,8 @@ export interface TeamBundle {
   emailPosts?: boolean;
   /** The team's time zone: scheduled announcements are shown and entered in it. */
   timeZone?: string;
+  /** Staff can text families: texting is live and the club includes it. */
+  textsOn?: boolean;
   /** The club's status and features (site admin dashboard). */
   clubControls?: ClubControlsView;
   /** Practice attendance: every player's marks for staff who take it, only your own player's for a family. */

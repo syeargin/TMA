@@ -186,7 +186,28 @@ Teem Hub sends its own email through SES, from the same `noreply@` address as si
 **Text alerts groundwork (Messaging M4),** ahead of the toll-free number's approval:
 - **Terms of use** at `/terms` (no sign-in) name Teem Hub Inc. and support@teemhub.net and spell out the text program the way carriers check it. Sign-up and the privacy re-consent page now ask people to agree to the terms.
 - **Opt-in** on the Account page (`GET/PUT/DELETE /me/sms`): a US mobile number and an unticked consent box. The profile keeps the number and a consent record (time, exact words, version, IP, browser). Until `SMS_ORIGINATION` is set on the stack, only site owners can save a number and nothing is texted.
-- **The wording** for the consent box, the frequency, and the HELP, STOP, START and confirmation replies lives in `api/src/shared/privacy.ts` (`SMS`), so the screen, the terms and the registration answers can't drift apart.
+- **The wording** for the consent box, the frequency, and the HELP, STOP, UNSTOP and confirmation replies lives in `api/src/shared/privacy.ts` (`SMS`), so the screen, the terms and the registration answers can't drift apart.
+
+### Text alerts (Messaging M4)
+
+The first round of texts, from the approved toll-free number through AWS End User Messaging SMS:
+- **Confirmation** when someone turns text alerts on (their status goes from "pending" to "on").
+- **Cancelled or changed:** after cancelling a date in the next two weeks, a **Text families** sheet shows the text, who it reaches and when it goes; **Text families** on any upcoming date does the same for a change (`POST /teams/{t}/texts/schedule`, with `/preview`).
+- **Urgent announcements:** **Urgent: text families** when posting texts the post when it goes up, now or at its scheduled time.
+
+The rules, in `api/src/lib/sms`:
+- Only people with texts on, once per number, never the sender, and only when the club includes **Text alerts** (Site admin).
+- **Quiet hours** 9 PM to 6 AM in the team's time zone. Texts due then are held (`TEXTQ`) and go at **6:01 AM**; the 15-minute job now runs at :01, :16, :31 and :46 for that.
+- **Plain characters only** (curly quotes and dashes straightened, emoji dropped), one 160-character text where possible (two for urgent posts), with a **short link** (`teemhub.net/l/<code>`, 90 days; opening it needs signing in).
+- **Weekly allowance** per club (`SmsWeeklyCap`, default 250, Sunday to Saturday), so one busy week can't use up the month's spending limit. A resend of the same text goes nowhere and doesn't count.
+- **STOP and UNSTOP** replies are answered by the carriers; the `SmsInboundFunction` (through an SNS topic) keeps the site in step, and a send to a number that replied STOP turns texts off on the site too.
+- Every text has a record (`TEXT#<id>`) kept 90 days, like email.
+
+**Turning it on (once):**
+1. **Update the bootstrap stack** with the new `bootstrap/github-oidc.yaml`: app roles may now send texts (`sms-voice:SendTextMessage`).
+2. **Set the number** in `samconfig.toml`: add `SmsOriginationId=phone-…` (the toll-free number's id, from the AWS End User Messaging SMS console or `aws pinpoint-sms-voice-v2 describe-phone-numbers`) to `parameter_overrides` for the environment that should text. Prod only is fine; dev can share the number with care (dev holds made-up people, but a site owner's own number gets real texts).
+3. **Deploy**, then in the AWS End User Messaging SMS console open the number → **Two-way SMS** → turn it on → destination **Amazon SNS**, **Existing SNS topic**, pick `tma-<env>-sms-inbound` (the stack's `SmsInboundTopicArn` output), using **SNS topic policies**. Without this, STOP still stops texts (the carriers handle it) but the site keeps showing them as on until the next send.
+4. **Try it:** turn on text alerts on your own account page (a confirmation text should arrive), then use **Text families** on a practice in the next two weeks.
 
 ### Site admin dashboard: club status, team limits and features
 

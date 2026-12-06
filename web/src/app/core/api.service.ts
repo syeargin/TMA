@@ -16,7 +16,7 @@ import type { Repeat } from './series';
 import type { Sheets } from './xlsx';
 import type { FeedRules } from '@shared/feed-rules';
 import type { Match } from '@shared/matches';
-import type { Agenda, AnnouncementInput, Club, CommsHealth, CommsPage, EmailTemplate, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
+import type { Agenda, AnnouncementInput, Club, TextPlan, TextReason, TextResult, CommsHealth, CommsPage, EmailTemplate, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
 
 export class ApiError extends Error {
   constructor(readonly status: number, body?: { message?: string; error?: string } | null) {
@@ -53,6 +53,8 @@ export type AddMatches = {
   play?: ({ time?: string; court?: string; opponent?: string; matchNo?: string; format?: 2 | 3 | 5 } & Planned)[];
   work?: ({ time?: string; court?: string; matchNo?: string; teams?: [string, string] } & Planned)[];
 };
+
+export type ScheduleText = { key: string; change: 'cancelled' | 'changed'; note?: string };
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -179,7 +181,14 @@ export class ApiService {
     return this.call('PUT', `/teams/${enc(teamId)}/family/${enc(pid)}`, { rsvp: answers });
   }
   saveAnnouncement(teamId: string, aid: string, a: AnnouncementInput) {
-    return this.call<{ aid: string; scheduled?: boolean; emailed?: number; reason?: 'off' | 'cap' | 'already' }>('PUT', `/teams/${enc(teamId)}/announcements/${enc(aid)}`, a);
+    return this.call<{ aid: string; scheduled?: boolean; emailed?: number; reason?: 'off' | 'cap' | 'already'; texted?: number; textHeld?: boolean; textReason?: TextReason }>('PUT', `/teams/${enc(teamId)}/announcements/${enc(aid)}`, a);
+  }
+  /** Text families about one cancelled or changed date (Messaging M4): what it would say, then send. */
+  previewScheduleText(teamId: string, b: ScheduleText) { return this.call<TextPlan>('POST', `/teams/${enc(teamId)}/texts/schedule/preview`, b); }
+  sendScheduleText(teamId: string, b: ScheduleText) { return this.call<TextResult>('POST', `/teams/${enc(teamId)}/texts/schedule`, b); }
+  previewUrgentText(teamId: string, b: { title: string; text: string }) { return this.call<TextPlan>('POST', `/teams/${enc(teamId)}/texts/urgent/preview`, b); }
+  /** Where a short link from a text goes. */
+  resolveLink(code: string) { return this.call<{ path: string }>('GET', `/links/${enc(code)}`);
   }
   deleteAnnouncement(teamId: string, aid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/announcements/${enc(aid)}`); }
 
