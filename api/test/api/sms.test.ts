@@ -24,7 +24,7 @@ beforeAll(async () => {
   expect((await owner("GET", "/me")).body.platformAdmin).toBe(true);
   expect((await parent("GET", "/me")).status).toBe(200);
 });
-afterEach(() => { delete process.env.SMS_ORIGINATION; });
+afterEach(() => { delete process.env.SMS_ORIGINATION; delete process.env.SMS_TRANSPORT; });
 
 describe("text alerts opt-in", () => {
   it("is only for site owners until texting is live", async () => {
@@ -57,13 +57,15 @@ describe("text alerts opt-in", () => {
 
   it("is open to anyone on a team once the stack has a number to send from", async () => {
     process.env.SMS_ORIGINATION = "+18885550100";
+    process.env.SMS_TRANSPORT = "memory"; // the confirmation text is collected, not sent
     // Not on any team yet: nothing to text about.
     expect((await parent("GET", "/me/sms")).body).toMatchObject({ live: true, allowed: false });
     expect((await owner("POST", "/clubs", { clubId: "sc", name: "SMS Club" })).status).toBe(201);
     expect((await owner("POST", "/teams", { clubId: "sc", teamId: "sc-1", name: "SC 1" })).status).toBe(201);
     await ddb.send(new PutCommand({ TableName: TABLE, Item: { ...keys.member("sc-1", "u-par"), ...keys.memberGsi("sc-1", "u-par"), type: "Membership", status: "active", sub: "u-par", roles: ["parent"] } }));
     expect((await parent("GET", "/me/sms")).body).toMatchObject({ live: true, allowed: true });
-    expect((await parent("PUT", "/me/sms", agree("614.555.0199"))).body).toMatchObject({ live: true, status: "pending", phone: "(614) 555-0199" });
+    // Live: the confirmation text goes out and turns texts on.
+    expect((await parent("PUT", "/me/sms", agree("614.555.0199"))).body).toMatchObject({ live: true, status: "on", phone: "(614) 555-0199" });
   });
 });
 

@@ -118,6 +118,7 @@
         } @else {
           <button class="link-btn small" type="button" (click)="edit(it)">Edit</button>
         }
+        @if (textable(it)) { <button class="link-btn small" type="button" (click)="textFamilies(it)">Text families</button> }
       }
     </div>
   </div>
@@ -179,5 +180,8 @@
 }
 
 @if (store.can('schedule')) {
+  @if (store.textsOn()) {
+    <th-text-families [open]="!!textFor()" [itemKey]="textFor()?.key ?? ''" [change]="textFor()?.change ?? 'cancelled'" [label]="textFor()?.label ?? ''" (closed)="textFor.set(null)" />
+  }
   <th-event-form [open]="eventOpen()" [event]="editing()" [defaultKind]="newKind()" [mode]="editMode()" [at]="editAt()" (closed)="eventOpen.set(false)" />
 }

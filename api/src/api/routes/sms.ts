@@ -4,11 +4,12 @@
  * require. It lives on the profile (USER#<sub> / PROFILE), so "Download my data" includes it and
  * "Delete my account" removes it.
  *
- * Until the toll-free number is approved and the stack has SMS_ORIGINATION set, texting isn't live:
- * only site owners can save a number (to try the screen and capture it for the registration), and
- * nothing is texted. M4 sends the confirmation text and turns status "pending" into "on".
+ * Until the stack has SMS_ORIGINATION set (the approved toll-free number), texting isn't live: only
+ * site owners can save a number, and nothing is texted. Once it's live, saving a number sends the
+ * confirmation text, which turns status "pending" into "on" (lib/sms/alerts.ts). A STOP reply turns
+ * it off again (jobs/sms-inbound.ts); SMSPHONE#<number> finds the person from their number.
  */
-import { BatchGetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, DeleteCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
@@ -18,8 +19,12 @@ import type { Router } from "../router.js";
 import { getItem, now, queryAll } from "../util.js";
 import { clubsOfTeams } from "../../lib/clubs.js";
 import { allows, getControlsMany, isActive } from "../../lib/club-controls.js";
+import { phoneKey, smsLive } from "../../lib/sms/outbox.js";
+import { sendConfirmation } from "../../lib/sms/alerts.js";
 
-export const smsLive = () => !!process.env.SMS_ORIGINATION;
+export { smsLive };
+/** Number changes allowed a day: each one sends a confirmation text (carriers expect a limit). */
+const CHANGES_A_DAY = 5;
 
 /** A US mobile number as +1 and 10 digits, or null. Accepts (555) 555-0123, 555.555.0123, +1 555… */
 export function usPhone(input: string): string | null {
@@ -81,23 +86,36 @@ export function smsRoutes(r: Router) {
     if (!phone) throw badRequest("Enter a US mobile number, like (555) 555-0123.");
     if (b.consentVersion !== SMS.consentVersion) throw forbidden("The text alerts wording changed. Reload the page and read it again.");
     const at = now();
+    const profile = await getItem(keys.profile(caller.sub));
+    const old = (profile?.sms ?? {}) as { phone?: string; status?: string; changes?: string[] };
+    const changes = (old.changes ?? []).filter((t) => Date.parse(t) > Date.now() - 86400000);
+    // Already on at this number: nothing to do. Still pending: save again sends the confirmation again.
+    const same = old.phone === phone && old.status === "on";
+    if (same) return json(200, { live, ...view(old as Record<string, unknown>) });
+    if (live && changes.length >= CHANGES_A_DAY) throw badRequest("That's a lot of changes for one day. Try again tomorrow, or email support@teemhub.net.");
     const consent = {
       at, version: SMS.consentVersion, text: SMS.consent, method: "web form (Account page)",
       ip: event.requestContext.http?.sourceIp ?? "", userAgent: String(event.headers?.["user-agent"] ?? "").slice(0, 300)
     };
     // "pending" until the confirmation text goes out (M4); then "on".
-    const sms = { phone, status: "pending", consent, updatedAt: at };
+    const sms = { phone, status: "pending", consent, updatedAt: at, changes: [...changes, at].slice(-CHANGES_A_DAY) };
     await ddb.send(new UpdateCommand({
       TableName: TABLE, Key: keys.profile(caller.sub), ConditionExpression: "attribute_exists(PK)",
       UpdateExpression: "SET sms = :s", ExpressionAttributeValues: { ":s": sms }
     }));
+    if (old.phone && old.phone !== phone) await ddb.send(new DeleteCommand({ TableName: TABLE, Key: phoneKey(old.phone, caller.sub) }));
+    await ddb.send(new PutCommand({ TableName: TABLE, Item: { ...phoneKey(phone, caller.sub), type: "SmsPhone", sub: caller.sub, at } }));
     console.log(JSON.stringify({ msg: "sms opt-in", sub: caller.sub, live }));
-    return json(200, { live, ...view(sms) });
+    if (live) await sendConfirmation(caller.sub, phone, at);
+    const after = (await getItem(keys.profile(caller.sub)))?.sms as Record<string, unknown> | undefined;
+    return json(200, { live, ...view(after ?? sms) });
   });
 
   /** Turn text alerts off: the number is removed; when and how they stopped is kept. */
   r.on("DELETE", "/me/sms", async ({ caller }) => {
     const at = now();
+    const phone = ((await getItem(keys.profile(caller.sub)))?.sms as { phone?: string } | undefined)?.phone;
+    if (phone) await ddb.send(new DeleteCommand({ TableName: TABLE, Key: phoneKey(phone, caller.sub) }));
     await ddb.send(new UpdateCommand({
       TableName: TABLE, Key: keys.profile(caller.sub), ConditionExpression: "attribute_exists(PK)",
       UpdateExpression: "SET sms = :s", ExpressionAttributeValues: { ":s": { status: "off", offAt: at, offBy: "web" } }

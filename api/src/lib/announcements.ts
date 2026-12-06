@@ -2,6 +2,7 @@ import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE } from "./db.js";
 import { keys } from "./keys.js";
 import { clubOfTeam } from "./clubs.js";
+import { sendUrgentText } from "./sms/alerts.js";
 import { notifyAnnouncement } from "./comms/events.js";
 import { deleteItem, getItem, putItem, queryAll } from "../api/util.js";
 
@@ -60,6 +61,8 @@ export async function runAnnTimers(now = new Date()): Promise<{ up: number; down
             const r = await notifyAnnouncement(teamId, await clubOfTeam(teamId), aid, String(a.by ?? ""));
             out.emailed += r.emailed;
           }
+          // "Urgent: text families": texted once, now that it's up (sendUrgentText checks textedAt).
+          if (a.urgent && !a.textedAt) await sendUrgentText(teamId, await clubOfTeam(teamId), aid, String(a.by ?? ""));
         } else out.down++;
       }
       await deleteItem({ PK: String(t.PK), SK: String(t.SK) });

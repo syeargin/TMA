@@ -71,6 +71,19 @@ Parameters:
     Type: String
     Default: ""
     Description: The live-updates address, like ws-dev.teemhub.net. Needs DomainStack.
+  SmsOriginationId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(phone-[0-9a-f]{32})?$"
+    Description: >
+      Optional. The approved toll-free number's id in AWS End User Messaging SMS (phone-…), in this
+      region. With it, text alerts are live (Messaging M4): people can opt in, and staff can text
+      families. Empty: nothing is texted and only site owners can try the opt-in screen.
+  SmsWeeklyCap:
+    Type: Number
+    Default: 250
+    MinValue: 0
+    Description: Texts each club can send a week (Sunday to Saturday), so one busy week can't use up the month's SMS spending limit.
 
 Conditions:
   IsProd: !Equals [!Ref Env, prod]
@@ -80,6 +93,8 @@ Conditions:
   # Team email (Messaging M1) goes through the domain stack's SES configuration set, whose events
   # (delivered, bounced, complaint) come back through EventBridge.
   SendsMail: !And [!Condition UseSes, !Condition HasDomain]
+  # Text alerts (Messaging M4): live once the approved toll-free number is named.
+  SendsTexts: !Not [!Equals [!Ref SmsOriginationId, ""]]
 
 Globals:
   Function:
@@ -546,10 +561,18 @@ Resources:
           # One-click unsubscribe links in emails point at the API (RFC 8058).
           API_URL: !If [HasDomain, !Sub "https://${ApiDomain}", ""]
           MAIL_SENDER_FUNCTION: !Ref MailSenderFunction
+          # Text alerts (Messaging M4): set means live; routes queue texts and hand them to the sender.
+          SMS_ORIGINATION: !If [SendsTexts, !Ref SmsOriginationId, ""]
+          SMS_SENDER_FUNCTION: !If [SendsTexts, !Ref SmsSenderFunction, ""]
+          SMS_WEEKLY_CAP: !Ref SmsWeeklyCap
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref TeamHubTable }
         # Routes queue emails and hand them to the sender without waiting (Messaging M1).
         - LambdaInvokePolicy: { FunctionName: !Ref MailSenderFunction }
+        - !If
+          - SendsTexts
+          - LambdaInvokePolicy: { FunctionName: !Ref SmsSenderFunction }
+          - !Ref AWS::NoValue
         # Is two-step sign-in on (club-admin and site-owner rights), the site owner's reset for a lost
         # phone, Delete my account (R4), and "Trouble signing up?" on an invite (find the sign-in by email).
         - Statement:
@@ -1079,16 +1102,129 @@ Resources:
           SITE_URL: !If [HasDomain, !Sub "https://${SiteDomain}", ""]
           API_URL: !If [HasDomain, !Sub "https://${ApiDomain}", ""]
           MAIL_SENDER_FUNCTION: !Ref MailSenderFunction
+          SMS_ORIGINATION: !If [SendsTexts, !Ref SmsOriginationId, ""]
+          SMS_SENDER_FUNCTION: !If [SendsTexts, !Ref SmsSenderFunction, ""]
+          SMS_WEEKLY_CAP: !Ref SmsWeeklyCap
           NODE_OPTIONS: --enable-source-maps
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref TeamHubTable }
         - LambdaInvokePolicy: { FunctionName: !Ref MailSenderFunction }
+        - !If
+          - SendsTexts
+          - LambdaInvokePolicy: { FunctionName: !Ref SmsSenderFunction }
+          - !Ref AWS::NoValue
       Events:
         Every15:
           Type: Schedule
           Properties:
-            Schedule: rate(15 minutes)
-            Description: Team Hub scheduled emails
+            # At :01, :16, :31 and :46, so texts held overnight go at 6:01 AM (lib/sms/text.ts).
+            Schedule: cron(1/15 * * * ? *)
+            Description: Team Hub scheduled emails, announcements going up, and texts held overnight
+
+  # ---------- Text alerts (Messaging M4) ----------
+  # Sends queued texts from the toll-free number, about 3 a second (lib/sms/outbox.ts).
+  SmsSenderFunction:
+    Type: AWS::Serverless::Function
+    Condition: SendsTexts
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Minify: true
+        Sourcemap: true
+        EntryPoints: [src/jobs/sms-sender.ts]
+        External: ["@aws-sdk/*"]
+    Properties:
+      Description: Sends queued text alerts from the toll-free number, each one once.
+      CodeUri: api/
+      Handler: sms-sender.handler
+      Timeout: 300
+      Environment:
+        Variables:
+          APP_ENV: !Ref Env
+          SMS_ORIGINATION: !Ref SmsOriginationId
+          NODE_OPTIONS: --enable-source-maps
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TeamHubTable }
+        - Statement:
+            - Effect: Allow
+              Action: sms-voice:SendTextMessage
+              Resource:
+                - !Sub "arn:aws:sms-voice:${AWS::Region}:${AWS::AccountId}:phone-number/${SmsOriginationId}"
+                - !Sub "arn:aws:sms-voice:${AWS::Region}:${AWS::AccountId}:opt-out-list/*"
+      EventInvokeConfig:
+        MaximumRetryAttempts: 2
+        MaximumEventAgeInSeconds: 3600
+
+  SmsSenderFunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: SendsTexts
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${SmsSenderFunction}"
+      RetentionInDays: 30
+
+  # Replies to the number (STOP, UNSTOP) come here. One-time step after the first deploy: in the AWS
+  # End User Messaging SMS console, open the number, turn on Two-way SMS, and pick this topic (with
+  # "SNS topic policies"). See README, "Text alerts".
+  SmsInboundTopic:
+    Type: AWS::SNS::Topic
+    Condition: SendsTexts
+    Properties:
+      TopicName: !Sub "${AppPrefix}-${Env}-sms-inbound"
+      DisplayName: Teem Hub text replies
+
+  SmsInboundTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Condition: SendsTexts
+    Properties:
+      Topics: [!Ref SmsInboundTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: NumberRepliesOnly
+            Effect: Allow
+            Principal: { Service: sms-voice.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref SmsInboundTopic
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId } }
+
+  SmsInboundFunction:
+    Type: AWS::Serverless::Function
+    Condition: SendsTexts
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Minify: true
+        Sourcemap: true
+        EntryPoints: [src/jobs/sms-inbound.ts]
+        External: ["@aws-sdk/*"]
+    Properties:
+      Description: Keeps the site in step with STOP and UNSTOP replies to the toll-free number.
+      CodeUri: api/
+      Handler: sms-inbound.handler
+      Environment:
+        Variables:
+          APP_ENV: !Ref Env
+          NODE_OPTIONS: --enable-source-maps
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TeamHubTable }
+      Events:
+        Replies:
+          Type: SNS
+          Properties:
+            Topic: !Ref SmsInboundTopic
+
+  SmsInboundFunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: SendsTexts
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${SmsInboundFunction}"
+      RetentionInDays: 30
 
   PlannerFunctionLogs:
     Type: AWS::Logs::LogGroup
@@ -1587,3 +1723,7 @@ Outputs:
   WsUrl:
     # A custom domain maps straight to the "live" stage, so its address has no /live.
     Value: !If [HasDomain, !Sub "wss://${WsDomain}", !Sub "wss://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/live"]
+  SmsInboundTopicArn:
+    Condition: SendsTexts
+    Description: Pick this topic for the toll-free number's Two-way SMS (one-time step, README "Text alerts").
+    Value: !Ref SmsInboundTopic

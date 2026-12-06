@@ -31,6 +31,17 @@ const PERM_FEATURE: Partial<Record<Permission, Feature>> = {
   meals: 'meals', refjobs: 'refjobs', scores: 'matches', tasks: 'tasks', handbook: 'handbook', takeAttendance: 'attendance', calendarFeed: 'calfeed'
 };
 
+/** "Texted 14 people." / "Texts 14 people at 6:01 AM." / why not. */
+export function textLine(n: number, held: boolean, reason?: string): string {
+  if (reason === 'cap') return "Not texted: the club has used this week's texts.";
+  if (reason === 'nobody') return 'Not texted: nobody on the team has text alerts on yet.';
+  if (reason === 'club') return "Not texted: the club doesn't include text alerts.";
+  if (reason === 'already') return 'It was already texted.';
+  if (reason) return 'Not texted.';
+  const who = `${n} ${n === 1 ? 'person' : 'people'}`;
+  return held ? `Texts ${who} at 6:01 AM (it's quiet hours).` : `Texted ${who}.`;
+}
+
 @Injectable()
 export class TeamStore implements OnDestroy {
   private readonly api = inject(ApiService);
@@ -310,14 +321,17 @@ export class TeamStore implements OnDestroy {
     let msg = done;
     return this.save('', async (t) => {
       const r = await this.api.saveAnnouncement(t, aid, a);
-      if (r.scheduled) { msg = `Scheduled for ${scheduledFor || 'later'}${a.email ? '. It emails the team when it goes up.' : '.'}`; return; }
-      if (!a.email) return;
-      msg = r.reason === 'cap' ? `${done}. Not emailed: the team already sent two announcement emails this week.`
+      if (r.scheduled) { msg = `Scheduled for ${scheduledFor || 'later'}${[a.email && 'emails', a.urgent && 'texts'].filter(Boolean).length ? `. It ${[a.email && 'emails', a.urgent && 'texts'].filter(Boolean).join(' and ')} the team when it goes up.` : '.'}`; return; }
+      const texts = r.texted !== undefined || r.textReason ? ` ${textLine(r.texted ?? 0, !!r.textHeld, r.textReason)}` : '';
+      if (!a.email) { msg = `${done}.${texts}`.replace(/\.\.$/, '.'); return; }
+      msg = (r.reason === 'cap' ? `${done}. Not emailed: the team already sent two announcement emails this week.`
         : r.reason === 'off' ? `${done}. Announcement emails are turned off for this team.`
         : r.reason === 'already' ? `${done}. It was already emailed, so it wasn't sent again.`
-        : `${done} and emailed to ${r.emailed ?? 0} ${r.emailed === 1 ? 'person' : 'people'}.`;
+        : `${done} and emailed to ${r.emailed ?? 0} ${r.emailed === 1 ? 'person' : 'people'}.`) + texts;
     }).then((ok) => { if (ok) this.toast.show(msg); return ok; });
   }
+  /** Staff can text families (Messaging M4). */
+  readonly textsOn = computed(() => !!this.bundle()?.textsOn);
   /** The team's time zone (scheduled announcements are shown and entered in it). */
   readonly timeZone = computed(() => this.bundle()?.timeZone || 'America/New_York');
   /** Whether "Also email the team" is offered when posting. */

@@ -19,7 +19,10 @@ type SmsState = { live: boolean; allowed: boolean; status: 'off' | 'pending' | '
     <section class="acct" id="text-alerts">
       @if (!s.live) { <p class="small comms-warn">Only site owners see this until text alerts launch. Nothing is texted yet.</p> }
       <h3>Text alerts</h3>
-      <p class="small">Get a text when a practice is cancelled or moved, on game-day mornings, for your family's duties, and for urgent team news.</p>
+      <p class="small">Get a text when a practice or event is cancelled or changed at short notice, and for urgent team news. No texts between 9 PM and 6 AM.</p>
+      @if (s.status === 'off' && s.phone && !editing()) {
+        <p class="small comms-warn" role="status">Texts are off for {{ s.phone }} because it replied STOP. To turn them back on, reply UNSTOP to any Teem Hub text, then save your number again here.</p>
+      }
       @if (s.status === 'off' || editing()) {
         <form class="sms-form" (submit)="$event.preventDefault(); save()">
           <label for="sms-phone">Mobile number
@@ -37,7 +40,7 @@ type SmsState = { live: boolean; allowed: boolean; status: 'off' | 'pending' | '
         </form>
       } @else {
         <p class="small"><b>{{ s.status === 'pending' ? 'Saved' : 'On' }}</b> for {{ s.phone }}@if (s.agreedAt) {, agreed {{ day(s.agreedAt) }}}.
-          @if (s.status === 'pending') { @if (s.live) { We're texting you to confirm. } @else { Texts start when text alerts launch; we'll text once to confirm. } }</p>
+          @if (s.status === 'pending') { @if (s.live) { We're texting you to confirm. If nothing arrives in a few minutes, save your number again. } @else { Texts start when text alerts launch; we'll text once to confirm. } }</p>
         <p class="small muted">Reply STOP to any text to stop them, or turn them off here.</p>
         <div class="row-actions">
           <button class="btn sm" type="button" (click)="phone.set(''); agreed.set(false); editing.set(true)">Change number</button>
@@ -61,6 +64,10 @@ export class TextAlerts {
     void this.api.call<SmsState>('GET', '/me/sms').then((s) => this.state.set(s)).catch(() => undefined);
   }
 
+  private async refresh() {
+    try { this.state.set(await this.api.call<SmsState>('GET', '/me/sms')); } catch { /* keep what's shown */ }
+  }
+
   day(iso: string) { return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
 
   async save() {
@@ -69,6 +76,8 @@ export class TextAlerts {
       const r = await this.api.call<Partial<SmsState>>('PUT', '/me/sms', { phone: this.phone(), agree: this.agreed(), consentVersion: SMS.consentVersion });
       this.state.update((s) => (s ? { ...s, ...r } : s));
       this.editing.set(false);
+      // The confirmation text goes out in the background; it turns "pending" into "on".
+      if (r.live && r.status === 'pending') setTimeout(() => void this.refresh(), 6000);
     } catch (e) { this.error.set((e as Error).message); }
     finally { this.busy.set(false); }
   }

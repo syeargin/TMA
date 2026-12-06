@@ -3,6 +3,7 @@ import { annIsUp } from "../../lib/announcements.js";
 import { zoneOf } from "../../lib/comms/planner.js";
 import { TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
+import { smsLive } from "../../lib/sms/outbox.js";
 import { effective, type TeamComms } from "../../shared/messages.js";
 import { ddb, TABLE } from "../../lib/db.js";
 import { clubOfTeam, DEFAULT_CLUB, forgetTeamClubs, getClub, getClubs } from "../../lib/clubs.js";
@@ -10,7 +11,7 @@ import { keys } from "../../lib/keys.js";
 import { convertPractices } from "../../lib/practices.js";
 import { fundSummary, type FundSummary } from "../../lib/fund.js";
 import { CLUB_FEATURES, clubAllows, FEATURE_KEYS, type Feature } from "../../shared/features.js";
-import { failedAt, placeRefusal, publicControls, releaseTeamPlace, takeTeamPlace } from "../../lib/club-controls.js";
+import { allows, failedAt, isActive, placeRefusal, publicControls, releaseTeamPlace, takeTeamPlace } from "../../lib/club-controls.js";
 import { ARCHIVE_DAYS, DELETE_GRACE_DAYS, daysFrom, purgeDate } from "../../lib/retention.js";
 import { isPlatformAdmin, loadAccess, loadClubAccess, requirePlatformAdmin, type Caller } from "../context.js";
 import { badRequest, conflict, forbidden, json, mapDbError, notFound, parseBody } from "../http.js";
@@ -302,7 +303,9 @@ export function teamRoutes(r: Router) {
     if (out.settings) out.settings = { ...out.settings, features: access.features, teamFeatures: access.teamFeatures };
     // Site usage: the first time today this member opens the team (club admins looking in aren't counted).
     if (access.member?.status === "active") await quietly(markSeen(access.clubId, access.teamId, caller.sub, access.member.roles ?? []));
-    return json(200, { ...out, team: clean(dir) ?? null, club: clubs.get(access.clubId) ?? null, clubControls: publicControls(access.club), emailPosts, timeZone: zoneOf(comms ?? null) });
+    return json(200, { ...out, team: clean(dir) ?? null, club: clubs.get(access.clubId) ?? null, clubControls: publicControls(access.club), emailPosts, timeZone: zoneOf(comms ?? null),
+      // Staff can text families (Messaging M4): texting is live and the club includes it.
+      textsOn: smsLive() && isActive(access.club) && allows(access.club, "texts") });
   });
 
   r.on("PUT", "/teams/{teamId}/settings", async ({ caller, params, body }) => {

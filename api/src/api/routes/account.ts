@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneKey } from "../../lib/sms/outbox.js";
 import { deleteSignIn } from "../../lib/cognito.js";
 import { keys, normEmail } from "../../lib/keys.js";
 import { PRIVACY_VERSION } from "../../shared/privacy.js";
@@ -133,7 +134,9 @@ export function accountRoutes(r: Router) {
     // The last day you opened each team (site usage) goes too, and your calendar links stop working.
     const calendars = await queryAll({ KeyConditionExpression: "PK = :p AND begins_with(SK, :c)", ExpressionAttributeValues: { ":p": `USER#${caller.sub}`, ":c": "CAL#" }, ProjectionExpression: "SK, #t", ExpressionAttributeNames: { "#t": "token" } });
     // Questions and reports you sent (with their screenshots) go too.
-    await deleteMany([...(await Feedback.keysOf(caller.sub)), ...subKeysFor(caller.sub, calendars), ...memberships.map(key), ...memberships.map((m) => ({ PK: `SEEN#${teamOf(m)}`, SK: caller.sub })), ...adminOf.map(key), ...invites.map(key), keys.profile(caller.sub)]);
+    // Text alerts: the number's lookup row (the number itself is on the profile, deleted below).
+    const smsPhone = (profile?.sms as { phone?: string } | undefined)?.phone;
+    await deleteMany([...(smsPhone ? [phoneKey(smsPhone, caller.sub)] : []), ...(await Feedback.keysOf(caller.sub)), ...subKeysFor(caller.sub, calendars), ...memberships.map(key), ...memberships.map((m) => ({ PK: `SEEN#${teamOf(m)}`, SK: caller.sub })), ...adminOf.map(key), ...invites.map(key), keys.profile(caller.sub)]);
     await deleteSignIn(caller.username || caller.sub);
     console.log(JSON.stringify({ msg: "account deleted", sub: caller.sub, teams: memberships.length, clubs: adminOf.length }));
     // A required notice to the address the account used, so someone who didn't do this finds out.

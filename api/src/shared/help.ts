@@ -224,6 +224,23 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { label: "Open your account", path: "/account" },
     places: ["account", "email"], related: ["communications", "join-team"]
   },
+  {
+    id: "text-alerts", role: "parent", title: "Get text alerts",
+    summary: "Get a text when a practice or event is cancelled or changed at short notice, and for urgent team news.",
+    keywords: ["text", "texts", "sms", "text message", "phone", "mobile", "alerts", "stop", "unstop", "cancelled", "urgent"],
+    steps: [
+      "On **Your teams**, tap **Your account** at the bottom of the page.",
+      "Under **Text alerts**, enter your mobile number, read the box and tick it, then tap **Turn on text alerts**.",
+      "You'll get a text confirming they're on. Usually 1 to 5 texts a week in season."
+    ],
+    tips: [
+      "No texts go between 9 PM and 6 AM where your team is; anything sent then arrives at 6:01 AM.",
+      "Reply **STOP** to any text to stop them. To start again, reply **UNSTOP**, then save your number on your account page.",
+      "Reply **HELP** for help. Message and data rates may apply."
+    ],
+    go: { label: "Open your account", path: "/account" },
+    places: ["account"], related: ["change-emails", "text-families"]
+  },
 
   // ——— Coaches and coordinators ———
   {
@@ -304,6 +321,25 @@ export const HELP_TOPICS: HelpTopic[] = [
     shot: { file: "post-announcement.webp", alt: "The Post an announcement sheet with Also email the team" },
     go: { label: "Open Home", path: "" },
     places: ["home"], related: ["communications", "change-series"]
+  },
+  {
+    id: "text-families", role: "staff", title: "Text families about a change or urgent news",
+    summary: "Text everyone with text alerts on when a date is cancelled or changed, or when news can't wait.",
+    keywords: ["text", "texts", "sms", "text families", "urgent", "cancelled", "moved", "changed", "gym closed", "weather", "short notice"],
+    steps: [
+      "**A cancelled date:** cancel it on the **Schedule** as usual. For a date in the next two weeks, a **Text families** sheet opens with the text as families will see it.",
+      "**A changed date:** change it, then tap **Text families** on that date in the schedule.",
+      "Add a few words if it helps (\"The gym lost power.\"), check how many people it reaches, and tap **Send text**.",
+      "**Urgent news:** when posting an announcement, tick **Urgent: text families**. It's texted when the post goes up, right away or at its scheduled time."
+    ],
+    tips: [
+      "Texts only go to people who turned text alerts on, once per phone number, and never to you.",
+      "Between 9 PM and 6 AM in the team's time zone, texts wait and go at 6:01 AM. The sheet says so before you send.",
+      "Each club has a weekly allowance of texts; the sheet shows how many are left.",
+      "Text alerts show only when your club includes them."
+    ],
+    go: { label: "Open the schedule", path: "schedule" },
+    places: ["schedule", "home"], related: ["post-announcement", "change-series", "text-alerts"]
   },
   {
     id: "ref-jobs", role: "staff", title: "Assign ref jobs",

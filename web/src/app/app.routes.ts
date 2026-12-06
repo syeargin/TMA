@@ -46,6 +46,8 @@ export const routes: Routes = [
     path: '', component: Narrow,
     children: [
       { path: 'teams', pathMatch: 'full', loadComponent: () => import('./features/home/home').then((m) => m.Home), canActivate: [signedInGuard, privacyGuard, startGuard], title: T('Your teams') },
+      // A short link from a text (Messaging M4): sign in, then on to the page it points at.
+      { path: 'l/:code', canActivate: [signedInGuard], title: T('Opening'), loadComponent: () => import('./features/link/short-link').then((m) => m.ShortLink) },
       { path: 'answer', title: T('Availability'), loadComponent: () => import('./features/account/answer').then((m) => m.Answer) },
       { path: 'unsubscribe', title: T('Unsubscribe'), loadComponent: () => import('./features/account/unsubscribe').then((m) => m.Unsubscribe) },
       { path: 'privacy', title: T('Privacy notice'), loadComponent: () => import('./features/privacy/privacy').then((m) => m.Privacy) },
