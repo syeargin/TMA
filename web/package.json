@@ -23,7 +23,7 @@
     "exceljs": "4.4.0",
     "jspdf": "4.2.1",
     "qrcode": "^1.5.4",
-    "read-excel-file": "^9.3.17",
+    "read-excel-file": "^9.3.20",
     "rxjs": "~7.8.0",
     "tslib": "^2.9.1"
   },
@@ -35,7 +35,7 @@
     "jsdom": "^30.0.0",
     "prettier": "^3.10.1",
     "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "exceljs": {
