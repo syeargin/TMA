@@ -16,7 +16,7 @@ import type { Repeat } from './series';
 import type { Sheets } from './xlsx';
 import type { FeedRules } from '@shared/feed-rules';
 import type { Match } from '@shared/matches';
-import type { Agenda, AnnouncementInput, Club, TextPlan, TextReason, TextResult, CommsHealth, CommsPage, EmailTemplate, PreviewRequest, SendNowPlan, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
+import type { Agenda, AnnouncementInput, Club, TextPlan, TextReason, TextResult, CommsHealth, CommsPage, EmailTemplate, PreviewRequest, PublicShare, SendNowPlan, ShareInfo, ShareLink, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
 
 export class ApiError extends Error {
   constructor(readonly status: number, body?: { message?: string; error?: string } | null) {
@@ -150,6 +150,15 @@ export class ApiService {
   /** Help guide counts (no sign-in): a topic opened, or a search that finished. Never throws. */
   helpEvent(e: { kind: 'view' | 'search'; topic?: string; role?: string; via?: string; found?: boolean }) { return this.call<void>('POST', '/public/help/events', e).catch(() => undefined); }
   helpPopular() { return this.call<{ popular: Record<string, { ids: string[]; from: 'counts' | 'starter' }>; minViews: number }>('GET', '/public/help/popular'); }
+  /** A shared tournament page or ref jobs: no sign-in. */
+  publicShare(code: string) { return this.call<PublicShare>('GET', `/public/share?k=${encodeURIComponent(code)}`); }
+  shareInfo(teamId: string, eid: string) { return this.call<ShareInfo>('GET', `/teams/${enc(teamId)}/events/${enc(eid)}/share`); }
+  setTournamentShare(teamId: string, eid: string, v: { on?: boolean; reset?: boolean; works?: boolean; results?: boolean; roster?: boolean }) {
+    return this.call<ShareLink>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/share/tournament`, v);
+  }
+  setRefShare(teamId: string, eid: string, group: string, v: { on?: boolean; reset?: boolean; shared?: boolean }) {
+    return this.call<ShareLink>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/share/ref/${enc(group)}`, v);
+  }
   unsubscribe(t: string, undo = false) { return this.call<{ teamName: string; message: string; off: boolean }>('POST', '/public/unsubscribe', { t, undo }); }
   team(teamId: string) { return this.call<TeamBundle>('GET', `/teams/${enc(teamId)}`); }
   invites(teamId: string) { return this.call<{ invites: Invite[] }>('GET', `/teams/${enc(teamId)}/invites`); }

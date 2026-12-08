@@ -15,6 +15,7 @@ import { DayPlan } from './day-plan';
 import { Matches } from './matches';
 import { RefJobs } from './ref-jobs';
 import { TravelPlans } from './travel';
+import { SharePanel } from './share-panel';
 
 type Section = 'gameday' | 'matches' | 'ref' | 'meals' | 'travel' | 'agenda';
 const LABELS: Record<Section, string> = { gameday: 'Game day', matches: 'Matches', ref: 'Ref jobs', meals: 'Day plan', travel: 'Travel', agenda: 'Agenda' };
@@ -22,7 +23,7 @@ const LABELS: Record<Section, string> = { gameday: 'Game day', matches: 'Matches
 /** /teams/:id/tournaments/:eid[/:section] */
 @Component({
   selector: 'th-tournament',
-  imports: [MapLink, RouterLink, AddToCalendar, RsvpButtons, RsvpCounts, EventForm, GameDay, Matches, RefJobs, DayPlan, TravelPlans, Agenda],
+  imports: [MapLink, RouterLink, AddToCalendar, RsvpButtons, RsvpCounts, EventForm, GameDay, Matches, RefJobs, DayPlan, TravelPlans, Agenda, SharePanel],
   template: `
     <a class="link-btn small" [routerLink]="['/teams', store.teamId(), 'tournaments']" style="display:inline-block;margin-bottom:10px">‹ All tournaments</a>
     @if (event(); as e) {
@@ -58,6 +59,7 @@ const LABELS: Record<Section, string> = { gameday: 'Game day', matches: 'Matches
           }
           <th-counts [item]="it" />
           <span class="spacer"></span>
+          @if (canShare()) { <button class="btn sm" type="button" (click)="sharing.set(true)">Share…</button> }
           <th-add-to-calendar [item]="it" [path]="'/teams/' + store.teamId() + '/tournaments/' + e.eid" />
         </div>
       }
@@ -69,6 +71,7 @@ const LABELS: Record<Section, string> = { gameday: 'Game day', matches: 'Matches
         @case ('agenda') { <th-agenda [event]="e" /> }
         @default { <th-game-day [event]="e" (edit)="editing.set(true)" /> }
       }
+      @if (canShare()) { <th-share-panel [open]="sharing()" [event]="e" (closed)="sharing.set(false)" /> }
       @if (store.can('schedule')) {
         <th-event-form [open]="editing()" [event]="e" (closed)="editing.set(false)" />
       }
@@ -83,6 +86,9 @@ export class Tournament {
   readonly fmtRange = fmtRange;
   readonly labels = LABELS;
   readonly editing = signal(false);
+  readonly sharing = signal(false);
+  /** Staff who edit the schedule or ref jobs can share outside the team. */
+  readonly canShare = computed(() => this.store.can('schedule') || (this.store.can('refjobs') && this.store.has('refjobs')));
 
   /** Only a tournament: an event changed to a practice or series (or a link to one) shows the not-found note. */
   readonly event = computed(() => { const e = this.store.event(this.eid()); return e?.kind === 'tournament' ? e : null; });

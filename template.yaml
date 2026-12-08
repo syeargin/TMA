@@ -522,6 +522,10 @@ Resources:
         "POST /public/inquiry":
           ThrottlingBurstLimit: 5
           ThrottlingRateLimit: 1
+        # Tournament pages and ref jobs shared outside the team: friends and family refresh on match days (routes/share.ts).
+        "GET /public/share":
+          ThrottlingBurstLimit: 40
+          ThrottlingRateLimit: 10
       AccessLogSettings:
         DestinationArn: !GetAtt ApiAccessLogs.Arn
         Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","time":"$context.requestTime","method":"$context.httpMethod","path":"$context.path","status":"$context.status","latencyMs":"$context.responseLatency","sub":"$context.authorizer.claims.sub","error":"$context.authorizer.error"}'
@@ -673,6 +677,15 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /public/inquiry
             Method: POST
+            Auth: { Authorizer: NONE }
+        # A tournament page or ref jobs shared outside the team: anyone with the link, no sign-in. The code
+        # rides in the query string (?k=), which the access log doesn't record (routes/share.ts).
+        PublicShare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /public/share
+            Method: GET
             Auth: { Authorizer: NONE }
         PublicHelpPopular:
           Type: HttpApi

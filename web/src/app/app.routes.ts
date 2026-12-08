@@ -40,6 +40,7 @@ export const routes: Routes = [
     loadComponent: () => import('./features/club/club-admin').then((m) => m.ClubAdminPage)
   },
   // The help guide: open to everyone, signed in or not.
+  { path: 's/:code', title: T('Shared'), loadComponent: () => import('./features/share/share-page').then((m) => m.SharePage) },
   { path: 'help', title: T('Help'), loadComponent: () => import('./features/help/help-home').then((m) => m.HelpHome) },
   { path: 'help/:topic', title: T('Help'), loadComponent: () => import('./features/help/help-topic').then((m) => m.HelpTopic) },
   {
