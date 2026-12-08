@@ -409,15 +409,20 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "communications", role: "admin", title: "Set up the weekly email and reminders",
     summary: "Choose which emails the team sends, when, and to whom, and preview them first.",
-    keywords: ["communications", "weekly", "email", "digest", "reminder", "reminders", "schedule email", "pause", "preview", "test", "dues reminder", "packet"],
+    keywords: ["communications", "weekly", "email", "digest", "reminder", "reminders", "schedule email", "pause", "preview", "test", "dues reminder", "packet", "send now", "resend", "sections", "note", "what's included"],
     steps: [
       "Open **Team info** and tap **Communications**.",
       "Each email (like **Weekly at-a-glance**, **Availability reminder** or **Dues reminder**) has an **On** switch. Turn on the ones you want.",
       "Pick the day and time, under **Every** and **At**, for emails that go on a schedule.",
-      "Tap **Preview** to see the email, or **Send me a test** to get one yourself.",
-      "**Upcoming** shows what's going out next; **Delivery health** shows emails that bounced."
+      "Under **What's included**, choose the parts of the weekly email and the tournament packet, like **Last weekend's results** or the packet's game-day sheet rows. Turn on **A note from the coaches** to add a few lines to the next one.",
+      "Tap **Preview** to see the email with your changes, as a family or as staff, or **Send me a test** to get one yourself.",
+      "**Send now** sends a scheduled email right away to everyone it would go to, each with their own details. It shows who's left out and who already has it.",
+      "**Upcoming** shows what's going out next and what was recently sent; **Delivery health** shows emails that bounced."
     ],
-    tips: ["Going on a break? Pause the team's emails until a date. Invites and account notices still go."],
+    tips: [
+      "Going on a break? Pause the team's emails until a date. Invites and account notices still go.",
+      "When matches or ref jobs are entered after the packet went out, families get one short update with them, unless you turn that off."
+    ],
     shot: { file: "communications.webp", alt: "The Communications page with each email's switch and schedule" },
     go: { label: "Open Communications", path: "communications" },
     places: ["communications", "info"], related: ["change-emails", "post-announcement"]

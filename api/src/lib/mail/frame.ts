@@ -68,8 +68,8 @@ export const button = (href: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 16px"><tr><td style="background:#15294D;border-radius:8px">` +
   `<a href="${esc(href)}" style="display:inline-block;padding:12px 22px;font-family:${FONT};font-size:15px;font-weight:700;color:#FFFFFF;text-decoration:none">${esc(label)}</a></td></tr></table>`;
 
-export const box = (html: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 16px"><tr><td style="background:#F6F8FB;border:1px solid ${LINE};border-radius:10px;padding:14px 16px;font-family:${FONT};font-size:14px;line-height:1.55;color:${INK}">${html}</td></tr></table>`;
+export const box = (html: string, bg = "#F6F8FB", border = LINE) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 16px"><tr><td style="background:${bg};border:1px solid ${border};border-radius:10px;padding:14px 16px;font-family:${FONT};font-size:14px;line-height:1.55;color:${INK}">${html}</td></tr></table>`;
 
 export const list = (items: string[]) =>
   `<ul style="margin:0;padding-left:20px">${items.map((i) => `<li style="margin:0 0 4px">${i}</li>`).join("")}</ul>`;

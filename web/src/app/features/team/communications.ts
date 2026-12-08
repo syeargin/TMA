@@ -1,10 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { DAY_NAMES, timeLabel } from '@shared/messages';
 import { ApiService } from '../../core/api.service';
-import type { CommsHealth, CommsMessage, CommsPage, HealthAttention, MessageHealth, UpcomingSend } from '../../core/models';
+import type { CommsHealth, CommsMessage, CommsPage, HealthAttention, MessageHealth, MessageSettings, SendNowPlan, SentLog, UpcomingSend } from '../../core/models';
 import { TeamStore } from '../../core/team-store';
 import { Messages } from '../../shared/messages';
 import { Page } from '../../shared/page';
@@ -42,6 +42,21 @@ export class Communications extends Page {
   readonly pauseUntil = signal('');
   readonly dirty = signal(false);
   readonly preview = signal<{ msg: string; html: SafeHtml; subject: string; note: string } | null>(null);
+  /** Only which message is previewed, so a new preview doesn't load another. */
+  private readonly previewMsg = computed(() => this.preview()?.msg);
+  /** Who the preview is shown as: a family, or a staff member. */
+  readonly previewAs = signal<'family' | 'staff'>('family');
+  /** The Send now panel, open under one message. */
+  readonly sending = signal<{
+    msg: string; plan: SendNowPlan | null; target: string; onlyNew: boolean; updated: boolean; skipNext: boolean; loading: boolean;
+  } | null>(null);
+  /** The scheduled messages, the ones that can be sent now. */
+  readonly scheduled = ['weekly', 'staffDigest', 'packet', 'availability', 'dues'];
+  private previewTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The request behind the preview on screen, so the same one isn't loaded twice. */
+  private shown = '';
+  /** The message whose preview was last asked for: a slower answer for another one is dropped. */
+  private wanted = '';
 
   readonly days = DAY_NAMES.map((label, i) => ({ value: i, label }));
   readonly times = TIMES.map((value) => ({ value, label: timeLabel(value) }));
@@ -67,6 +82,17 @@ export class Communications extends Page {
     void this.load();
     // Someone else saved: reload, unless there are unsaved changes here.
     this.store.changed.pipe(takeUntilDestroyed()).subscribe((c) => { if ((c.includes('settings') || c.includes('*')) && !this.dirty()) void this.load(); });
+    // The open preview follows the settings being edited, a moment after the last change.
+    effect(() => {
+      const open = this.previewMsg();
+      const d = open ? this.drafts()[open] : undefined;
+      this.previewAs();
+      if (!open || !d) return;
+      untracked(() => {
+        clearTimeout(this.previewTimer);
+        this.previewTimer = setTimeout(() => { void this.loadPreview(open); }, 400);
+      });
+    });
   }
 
   async load() {
@@ -113,6 +139,11 @@ export class Communications extends Page {
   whenOf(m: CommsMessage) { return m.config.timing.kind === 'event' ? m.config.timing.when : ''; }
   setAudience(id: string, key: string, on: boolean) { this.change(id, (d) => (d.audience[key] = on)); }
   setRule(id: string, key: string, on: boolean) { this.change(id, (d) => (d.rules[key] = on)); }
+  setSection(id: string, key: string, on: boolean) { this.change(id, (d) => (d.sections = { ...d.sections, [key]: on })); }
+  setField(id: string, key: string, on: boolean) { this.change(id, (d) => (d.fields = { ...d.fields, [key]: on })); }
+  setNote(id: string, v: string) { this.change(id, (d) => (d.note = v.slice(0, 1000))); }
+  /** Staff can be shown the preview when the message goes to them. */
+  staffGetIt(m: CommsMessage) { return m.id !== 'staffDigest' && !!this.draft(m.id)?.audience['staff']; }
   setZone(v: string) { this.timeZone.set(v); this.dirty.set(true); }
   setPause(v: string) { this.pauseUntil.set(v); this.dirty.set(true); }
   /** Times the catalog offers, plus a saved one that isn't on the half hour. */
@@ -126,13 +157,18 @@ export class Communications extends Page {
       // Only what each message uses: event messages have no day or time.
       const messages = Object.fromEntries(Object.entries(this.drafts()).map(([id, d]) => {
         const kind = this.page()?.messages.find((m) => m.id === id)?.config.timing.kind;
-        const base = { on: d.on, audience: d.audience, rules: d.rules };
+        const base = this.body(d);
         return [id, kind === 'weekly' ? { ...base, day: d.day, time: d.time } : kind === 'before' ? { ...base, days: d.days, time: d.time } : base];
       }));
       await this.api.saveComms(this.store.teamId(), { messages, timeZone: this.timeZone(), pauseUntil: this.pauseUntil() || null });
       await this.load();
       this.notice.set('Saved. The Upcoming tab shows what goes out next.');
     });
+  }
+
+  /** What's saved for a message (event messages have no day or time). */
+  private body(d: Draft): MessageSettings {
+    return { on: d.on, audience: d.audience, rules: d.rules, ...(d.sections ? { sections: d.sections } : {}), ...(d.fields ? { fields: d.fields } : {}), note: d.note ?? '' };
   }
 
   cancel() { void this.load(); }
@@ -146,25 +182,98 @@ export class Communications extends Page {
   }
 
   async showPreview(m: CommsMessage) {
-    if (this.preview()?.msg === m.id) { this.preview.set(null); return; }
+    if (this.preview()?.msg === m.id) { this.preview.set(null); this.wanted = ''; return; }
+    if (!this.staffGetIt(m)) this.previewAs.set('family');
+    this.wanted = m.id;
+    await this.loadPreview(m.id);
+  }
+
+  /** The next email as it would go with the settings on screen (saved or not). */
+  async loadPreview(id: string) {
+    const m = this.page()?.messages.find((x) => x.id === id);
+    if (!m) return;
     this.error.set('');
+    const as = this.staffGetIt(m) ? this.previewAs() : 'family';
+    const req = { settings: this.body(this.draft(m.id)), as };
+    const key = JSON.stringify([id, req]);
+    if (key === this.shown && this.preview()?.msg === id) return;
     try {
-      const r = await this.api.previewComms(this.store.teamId(), m.id);
+      const r = await this.api.previewComms(this.store.teamId(), m.id, req);
+      this.shown = key;
       const who = m.id === 'staffDigest' ? 'as a staff member with every included role would get it'
         : m.id === 'payment' || m.id === 'announcement' || m.id === 'change' || m.id === 'feedAlert' ? 'with made-up details, in your team’s name'
-        : `as ${r.family || 'the first'}'s family would get it`;
+        : as === 'staff' ? 'as a coach would get it' : `as ${r.family || 'the first'}'s family would get it`;
       const emptyNote = m.id === 'availability' ? ` ${r.family || 'This family'} has already answered, so they wouldn’t get one.` : ' Nothing is scheduled that week, so with "Skip the week" on it wouldn’t be sent.';
-      const note = `The next ${m.label.toLowerCase()} ${who}.${r.empty ? emptyNote : ''}`;
+      const note = `The next ${m.label.toLowerCase()} ${who}${this.dirty() ? ', with your unsaved changes' : ''}.${r.empty ? emptyNote : ''}`;
+      // A newer request may have moved the preview to another message meanwhile.
+      if (this.wanted !== m.id) return;
       this.preview.set({ msg: m.id, html: this.sanitizer.bypassSecurityTrustHtml(r.html), subject: r.subject, note });
     } catch (err) { this.error.set((err as Error).message); }
   }
 
   test(m: CommsMessage) {
     return this.run(async () => {
-      const r = await this.api.testComms(this.store.teamId(), m.id);
+      const r = await this.api.testComms(this.store.teamId(), m.id, { settings: this.body(this.draft(m.id)), as: this.staffGetIt(m) ? this.previewAs() : 'family' });
       this.notice.set(`Sent this week’s ${m.label.toLowerCase()} to ${r.to}, as one person on the team would get it.`);
     });
   }
+
+  // ---------- Send now ----------
+
+  async openSend(m: CommsMessage, target?: string) {
+    const cur = this.sending();
+    if (cur?.msg === m.id && target === undefined) { this.sending.set(null); return; }
+    this.error.set('');
+    this.sending.set({ msg: m.id, plan: cur?.msg === m.id ? cur.plan : null, target: target ?? '', onlyNew: false, updated: false, skipNext: true, loading: true });
+    try {
+      const plan = await this.api.sendNowPlan(this.store.teamId(), m.id, target);
+      const s = this.sending();
+      if (s?.msg !== m.id) return;
+      this.sending.set({ ...s, plan, target: plan.target ?? '', onlyNew: !!plan.plan?.already && s.onlyNew, updated: m.id === 'packet' && !!plan.plan?.sentBefore, loading: false });
+    } catch (err) {
+      this.error.set((err as Error).message);
+      this.sending.set(null);
+    }
+  }
+  setSending(patch: Partial<{ onlyNew: boolean; updated: boolean; skipNext: boolean }>) {
+    const s = this.sending();
+    if (s) this.sending.set({ ...s, ...patch });
+  }
+  /** How many it goes to with the options chosen. */
+  sendCount() {
+    const s = this.sending();
+    const p = s?.plan?.plan;
+    return p ? (s!.onlyNew ? p.reach - p.already : p.reach) : 0;
+  }
+  /** "Sun, Nov 8 at 6:00 PM" for the scheduled send this one can replace. */
+  when(iso: string | null | undefined) {
+    if (!iso) return '';
+    const z = this.page()?.timeZone;
+    const d = new Date(iso);
+    return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: z })} at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: z })}`;
+  }
+  async previewSend(m: CommsMessage) {
+    const s = this.sending();
+    if (!s) return;
+    try {
+      const r = await this.api.previewComms(this.store.teamId(), m.id, { as: 'family', ...(s.target ? { target: s.target } : {}), updated: s.updated });
+      this.shown = '';
+      this.wanted = m.id;
+      this.preview.set({ msg: m.id, html: this.sanitizer.bypassSecurityTrustHtml(r.html), subject: r.subject, note: `What ${r.family || 'one'}'s family would get now. Each person gets their own.` });
+    } catch (err) { this.error.set((err as Error).message); }
+  }
+  confirmSend(m: CommsMessage) {
+    const s = this.sending();
+    if (!s?.plan?.plan) return;
+    return this.run(async () => {
+      const r = await this.api.sendNow(this.store.teamId(), m.id, { ...(s.target ? { target: s.target } : {}), onlyNew: s.onlyNew, updated: s.updated, skipNext: s.skipNext });
+      this.sending.set(null);
+      await this.load();
+      const skipped = r.skipped ? ` The scheduled one on ${this.when(s.plan!.plan!.scheduledAt)} won’t go.` : '';
+      this.notice.set(r.queued ? `Sent the ${m.label.toLowerCase()} to ${r.queued} ${r.queued === 1 ? 'person' : 'people'}, each with their own details.${skipped}` : `Nobody needed it${r.empty ? ': there was nothing to send them' : ''}.`);
+    });
+  }
+  sentWhen(l: SentLog) { return this.when(l.at); }
 
   sendDay(u: UpcomingSend) {
     return new Date(u.sendAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: this.page()?.timeZone });

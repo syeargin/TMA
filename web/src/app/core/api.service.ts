@@ -16,7 +16,7 @@ import type { Repeat } from './series';
 import type { Sheets } from './xlsx';
 import type { FeedRules } from '@shared/feed-rules';
 import type { Match } from '@shared/matches';
-import type { Agenda, AnnouncementInput, Club, TextPlan, TextReason, TextResult, CommsHealth, CommsPage, EmailTemplate, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
+import type { Agenda, AnnouncementInput, Club, TextPlan, TextReason, TextResult, CommsHealth, CommsPage, EmailTemplate, PreviewRequest, SendNowPlan, FeedCheck, FeedRun, FeedView, ReplaceResult, MessageSettings, MyNotifications, ClubDetail, ClubTeam, Handbook, ImportResult, Invite, LedgerEntry, Me, Meal, MoneyKind, Player, RefAssign, Rsvp, Settings, Task, TeamBundle, TeamEvent, Travel } from './models';
 
 export class ApiError extends Error {
   constructor(readonly status: number, body?: { message?: string; error?: string } | null) {
@@ -135,8 +135,15 @@ export class ApiService {
   commsHealth(teamId: string) { return this.call<CommsHealth>('GET', `/teams/${enc(teamId)}/comms/health`); }
   saveComms(teamId: string, v: { messages?: Record<string, MessageSettings>; timeZone?: string; pauseUntil?: string | null }) { return this.call('PUT', `/teams/${enc(teamId)}/comms`, v); }
   skipSend(teamId: string, key: string, skip: boolean) { return this.call('PUT', `/teams/${enc(teamId)}/comms/skip`, { key, skip }); }
-  previewComms(teamId: string, msg: string) { return this.call<{ subject: string; fromName: string; html: string; text: string; empty: boolean; sendDate: string; family: string }>('GET', `/teams/${enc(teamId)}/comms/${enc(msg)}/preview`); }
-  testComms(teamId: string, msg: string) { return this.call<{ to: string }>('POST', `/teams/${enc(teamId)}/comms/${enc(msg)}/test`); }
+  /** With a request: the settings being edited (unsaved), as family or staff, for a Send now target. */
+  previewComms(teamId: string, msg: string, req?: PreviewRequest) {
+    return this.call<{ subject: string; fromName: string; html: string; text: string; empty: boolean; sendDate: string; family: string }>(req ? 'POST' : 'GET', `/teams/${enc(teamId)}/comms/${enc(msg)}/preview`, req);
+  }
+  testComms(teamId: string, msg: string, req?: PreviewRequest) { return this.call<{ to: string }>('POST', `/teams/${enc(teamId)}/comms/${enc(msg)}/test`, req); }
+  sendNowPlan(teamId: string, msg: string, target?: string) { return this.call<SendNowPlan>('GET', `/teams/${enc(teamId)}/comms/${enc(msg)}/send-now${target ? `?target=${encodeURIComponent(target)}` : ''}`); }
+  sendNow(teamId: string, msg: string, v: { target?: string; onlyNew: boolean; updated: boolean; skipNext: boolean }) {
+    return this.call<{ queued: number; empty: number; skipped: string | null }>('POST', `/teams/${enc(teamId)}/comms/${enc(msg)}/send-now`, v);
+  }
   myNotifications() { return this.call<{ teams: MyNotifications[] }>('GET', '/me/notifications'); }
   saveMyNotifications(teamId: string, off: string[]) { return this.call('PUT', `/me/notifications/${enc(teamId)}`, { off }); }
   answerFromEmail(t: string, peek: boolean) { return this.call<{ teamId: string; teamName: string; player: string; title: string; date: string; time: string; answer: 'yes' | 'maybe' | 'no'; current: string; recorded: boolean }>('POST', '/public/answer', { t, peek }); }

@@ -11,6 +11,8 @@ import { annIsUp } from "../announcements.js";
 import { effectiveFeatures, isOn, type Feature, type FeatureMap } from "../../shared/features.js";
 import { can, type Permission } from "../../shared/permissions.js";
 import { addDays, between, buildItems, shortDate, takesRsvp, type Item } from "./schedule.js";
+import type { MatchDoc } from "../../shared/matches.js";
+import { firstMatch, refJobs, resultOf } from "./tournament.js";
 
 type Row = Record<string, unknown>;
 export const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -22,6 +24,8 @@ export type Team = {
   members: Member[]; items: Item[];
   /** Tournament day plans by event (shared/dayplans.ts). */
   dayPlans?: Record<string, Row>;
+  /** Each tournament's matches, played and worked (shared/matches.ts). */
+  matches?: Record<string, MatchDoc>;
 };
 
 export async function loadTeam(teamId: string, clubId: string): Promise<Team> {
@@ -39,6 +43,7 @@ export async function loadTeam(teamId: string, clubId: string): Promise<Team> {
       if (parts.length === 2) t.events.push({ ...r, eid: parts[1] });
       else if (parts[2] === "MEAL") t.meals.push({ ...r, eid: parts[1], mid: parts[3] });
       else if (parts[2] === "DAYPLAN") (t.dayPlans ??= {})[parts[1]] = r;
+      else if (parts[2] === "MATCHES") (t.matches ??= {})[parts[1]] = r as MatchDoc;
     }
     else if (sk.startsWith("FAMILY#")) t.family[sk.slice(7)] = r;
     else if (sk.startsWith("LEDGER#")) t.ledger.push(r);
@@ -101,6 +106,12 @@ export type WeeklyContent = {
   dues: { amount: string; due: string; late: boolean } | null;
   pinned: string[];
   playerFirst: string;
+  /** The next tournament in the coming three weeks. */
+  next?: { eid: string; title: string; dates: string; arrive: string; first: string } | null;
+  /** This week's jobs for their family: ball cart, volleyballs, ref jobs. */
+  jobs?: string[];
+  /** Tournaments that finished in the past week, with the record. */
+  results?: { eid: string; title: string; won: number; lost: number }[];
 };
 
 /** A family's week (pid), or the team's week for staff who aren't parents (no pid). */
@@ -123,7 +134,27 @@ export function weeklyContent(t: Team, m: Member, sendDate: string): WeeklyConte
     if (owed > 0) dues = { amount: money(owed), due: shortDate(due), late: due < sendDate };
   }
   const pinned = t.announcements.filter((a) => a.pinned).map((a) => str(a.text)).filter(Boolean).slice(0, 3);
-  return { week: weekLabel(w), items: week.map(itemView), needs, meals, dues, pinned, playerFirst: str(player?.first) };
+  // Tournaments: the next one, this week's jobs, and how the last one went.
+  const tournaments = t.items.filter((i) => i.kind === "tournament" && !i.cancelled);
+  const nextT = tournaments.filter((i) => i.date > sendDate && i.date <= addDays(sendDate, 21)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const ev = (eid?: string) => (t.events.find((e) => e.eid === eid) ?? {}) as Row;
+  const next = nextT?.eid ? {
+    eid: nextT.eid, title: nextT.title, dates: nextT.end && nextT.end !== nextT.date ? `${shortDate(nextT.date)} – ${shortDate(nextT.end)}` : shortDate(nextT.date),
+    arrive: str(ev(nextT.eid).arrival), first: str(ev(nextT.eid).start) || firstMatch(t, nextT.eid ?? "")
+  } : null;
+  const weekTs = week.filter((i) => i.kind === "tournament" && !i.cancelled);
+  const jobs: string[] = [];
+  if (pid) {
+    for (const i of weekTs) {
+      const e = ev(i.eid);
+      if (e.cartPid === pid) jobs.push(`${i.title}: your family brings the ball cart.`);
+      if (e.ballsPid === pid || e.dutyPid === pid) jobs.push(`${i.title}: your family brings the volleyballs.`);
+    }
+    jobs.push(...refJobs(t, pid, weekTs.map((i) => i.eid ?? "").filter(Boolean)));
+  }
+  const results = tournaments.filter((i) => i.eid && i.end >= addDays(sendDate, -7) && i.end <= sendDate)
+    .flatMap((i) => { const r = resultOf(t, i.eid!); return r ? [{ eid: i.eid!, title: i.title, ...r }] : []; });
+  return { week: weekLabel(w), items: week.map(itemView), needs, meals, dues, pinned, playerFirst: str(player?.first), next, jobs, results };
 }
 
 /** Pinned posts alone don't make a week worth an email: they're the same every week. */

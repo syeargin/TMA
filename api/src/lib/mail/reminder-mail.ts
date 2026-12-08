@@ -3,11 +3,18 @@
  * announcement email. Content comes from lib/comms/reminders.ts and lib/comms/events.ts.
  */
 import type { AvailabilityContent, DuesContent, PacketContent } from "../comms/reminders.js";
-import { base, footer, label, row, section, table, type Common } from "./digests.js";
+import { base, footer, label, noteBox, row, section, shows, table, type Common } from "./digests.js";
 import { box, button, esc, FONT, frame, h1, MUTED, p } from "./frame.js";
 import type { Rendered } from "./templates.js";
 
-export type PacketData = Common & { firstName?: string; content: PacketContent };
+export type PacketData = Common & {
+  firstName?: string; content: PacketContent;
+  /** The parts the team includes (CONFIG.packet.sections); left out, the usual ones. */
+  sections?: Record<string, boolean>;
+  note?: string; noteBy?: string;
+  /** The short "your matches and jobs are in" follow-up. */
+  update?: boolean;
+};
 export type AvailabilityData = Common & { firstName?: string; content: AvailabilityContent };
 export type DuesData = Common & { firstName?: string; content: DuesContent };
 export type PaymentData = Common & {
@@ -21,20 +28,41 @@ const textFooter = (d: Common, what: string) => ["", `Notification settings: ${b
 export function packet(d: PacketData): Rendered {
   const c = d.content;
   const link = `${teamUrl(d)}/tournaments/${encodeURIComponent(c.eid)}`;
-  const parts = [
-    label("Tournament packet"),
-    h1(c.title),
-    p(`${esc(c.dates)}${c.place ? ` · ${esc(c.place)}` : ""}`, true)
-  ];
-  if (c.rows.length) parts.push(section("Game-day sheet", table(c.rows.map((r) => row(esc(r.label), esc(r.value))))));
-  if (c.bring.length) parts.push(section("Bring", `<ul style="margin:0 0 14px;padding-left:20px;font-family:${FONT};font-size:14px">${c.bring.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`));
-  if (c.hotel || c.travelMissing) {
+  const on = (k: string) => shows(d.sections, k, ["note"]);
+  const note = on("note") ? (d.note ?? "").trim() : "";
+  const matchTable = (days: PacketContent["matches"]) => days.map((day) =>
+    section(`${days.length > 1 || day.pool ? `Your matches · ${day.date}${day.pool ? `, Pool ${day.pool}` : ""}` : "Your matches"}`,
+      table(day.rows.map((r) => row(esc([r.label, r.time].filter(Boolean).join(" · ") || "TBD"), `${r.work ? `<span style="color:#6B3FA0;font-weight:700">${esc(r.text)}</span>` : `<strong>${esc(r.text)}</strong>`}${r.court ? ` · Court ${esc(r.court)}` : ""}`))))).join("") +
+    `<p style="margin:-10px 0 16px;font-family:${FONT};font-size:12px;color:${MUTED}">As entered by staff. Check the posted sheet on the day.</p>`;
+  const jobsBox = () => box(label("Your jobs", "#7A4E04") + c.jobs.map((j) => `<div>${esc(j)}</div>`).join(""));
+
+  // The short follow-up when matches or ref jobs are entered after the packet went out.
+  if (d.update) {
+    const parts = [label("Tournament packet update"), h1(`${c.title}: your matches and jobs`), p(`${esc(c.dates)}${c.place ? ` · ${esc(c.place)}` : ""}`, true)];
+    if (c.matches.length) parts.push(matchTable(c.matches));
+    if (c.jobs.length) parts.push(jobsBox());
+    parts.push(button(link, "Open the game-day sheet"));
+    const html = frame({ preheader: `The schedule for ${c.title} is in.`, context: `${d.teamName} · Tournament packet`, colors: d.colors, body: parts.join(""), footer: footer(d, "tournament packets", c.playerFirst ? `${c.playerFirst}'s family` : "on the staff") });
+    const text = [`${c.title}: your matches and jobs`, `${c.dates}${c.place ? ` · ${c.place}` : ""}`, "",
+      ...c.matches.flatMap((day) => [`MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`), ""]),
+      ...(c.jobs.length ? ["YOUR JOBS", ...c.jobs.map((j) => `- ${j}`), ""] : []), `Game-day sheet: ${link}`, ...textFooter(d, "tournament packets")].join("\n") + "\n";
+    return { subject: `${c.title}: your matches and jobs are in`, fromName: `${d.teamName} via Teem Hub`, html, text };
+  }
+
+  const parts = [label("Tournament packet"), h1(c.title), p(`${esc(c.dates)}${c.place ? ` · ${esc(c.place)}` : ""}`, true)];
+  if (note) parts.push(noteBox(note, d.noteBy));
+  if (on("sheet") && c.rows.length) parts.push(section("Game-day sheet", table(c.rows.map((r) => row(esc(r.label), esc(r.value))))));
+  if (on("where") && c.place) parts.push(section("Where", p(`${esc(c.place)}${c.map ? ` · <a href="${esc(c.map)}" style="color:#15294D">Map</a>` : ""}`)));
+  if (on("matches") && c.matches.length) parts.push(matchTable(c.matches));
+  if (on("jobs") && c.jobs.length) parts.push(jobsBox());
+  if (on("bring") && c.bring.length) parts.push(section("Bring", `<ul style="margin:0 0 14px;padding-left:20px;font-family:${FONT};font-size:14px">${c.bring.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`));
+  if (on("travel") && (c.hotel || c.travelMissing)) {
     parts.push(box(label("Travel weekend") +
       (c.hotel ? `<div><strong>Team hotel:</strong> ${esc(c.hotel.name)}${c.hotel.code ? ` · code ${esc(c.hotel.code)}` : ""}${c.hotel.by ? ` · book by ${esc(c.hotel.by)}` : ""}${c.hotel.link ? ` · <a href="${esc(c.hotel.link)}" style="color:#15294D">Book</a>` : ""}</div>` : "") +
       (c.travelMissing ? `<div style="margin-top:6px">Your travel plans aren't in yet. <a href="${esc(link)}" style="color:#15294D;font-weight:700">Add them</a> so the coach knows who's driving.</div>` : "")));
   }
-  if (c.jobs.length) parts.push(box(label("Your jobs", "#7A4E04") + c.jobs.map((j) => `<div>${esc(j)}</div>`).join("")));
   parts.push(button(link, "Open the game-day sheet"));
+  if (on("cal")) parts.push(p(`<a href="${esc(link)}?calendar=1" style="color:#15294D">Add to calendar</a>`, true));
   const html = frame({
     preheader: `${c.dates}${c.rows[0] ? ` · ${c.rows[0].label}: ${c.rows[0].value}` : ""}`,
     context: `${d.teamName} · Tournament packet`, colors: d.colors, body: parts.join(""),
@@ -42,11 +70,14 @@ export function packet(d: PacketData): Rendered {
   });
   const text = [
     `${c.title}: ${c.dates}${c.place ? ` · ${c.place}` : ""}`, "",
-    ...c.rows.map((r) => `${r.label}: ${r.value}`),
-    ...(c.bring.length ? ["", "BRING", ...c.bring.map((b) => `- ${b}`)] : []),
-    ...(c.hotel ? ["", `Team hotel: ${c.hotel.name}${c.hotel.code ? ` (code ${c.hotel.code})` : ""}${c.hotel.by ? `, book by ${c.hotel.by}` : ""}`] : []),
-    ...(c.travelMissing ? ["Your travel plans aren't in yet."] : []),
-    ...(c.jobs.length ? ["", "YOUR JOBS", ...c.jobs.map((j) => `- ${j}`)] : []),
+    ...(note ? [`${d.noteBy ? `FROM ${d.noteBy.toUpperCase()}` : "FROM THE COACHES"}: ${note}`, ""] : []),
+    ...(on("sheet") ? c.rows.map((r) => `${r.label}: ${r.value}`) : []),
+    ...(on("where") && c.map ? ["", `Map: ${c.map}`] : []),
+    ...(on("matches") ? c.matches.flatMap((day) => ["", `MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`)]) : []),
+    ...(on("jobs") && c.jobs.length ? ["", "YOUR JOBS", ...c.jobs.map((j) => `- ${j}`)] : []),
+    ...(on("bring") && c.bring.length ? ["", "BRING", ...c.bring.map((b) => `- ${b}`)] : []),
+    ...(on("travel") && c.hotel ? ["", `Team hotel: ${c.hotel.name}${c.hotel.code ? ` (code ${c.hotel.code})` : ""}${c.hotel.by ? `, book by ${c.hotel.by}` : ""}`] : []),
+    ...(on("travel") && c.travelMissing ? ["Your travel plans aren't in yet."] : []),
     "", `Game-day sheet: ${link}`, ...textFooter(d, "tournament packets")
   ].join("\n") + "\n";
   return { subject: `${c.title} packet · ${c.dates}`, fromName: `${d.teamName} via Teem Hub`, html, text };
@@ -147,7 +178,7 @@ const common = (siteUrl: string): Common => ({ teamName: "Test 13 Blue", teamId:
 
 export const samples = {
   packet: (siteUrl: string): PacketData => ({ ...common(siteUrl), content: {
-    eid: "e1", title: "Fall Classic", dates: "Sat, Oct 31 – Sun, Nov 1", place: "Eastside Sports Center, Columbus", travel: true,
+    eid: "e1", title: "Fall Classic", dates: "Sat, Oct 31 – Sun, Nov 1", place: "Eastside Sports Center, Columbus", travel: true, map: "", matches: [],
     rows: [{ label: "Arrive", value: "7:15 AM" }, { label: "First match", value: "8:00 AM, Court 6" }, { label: "Wear", value: "Red jersey, black shorts" }],
     bring: ["Water bottle", "Both jerseys", "Knee pads"], hotel: { name: "Example Inn", by: "Oct 27", code: "TEAM13", link: "" },
     travelMissing: true, jobs: ["You signed up for Saturday lunch (Sat, Oct 31)."], playerFirst: "Maya"

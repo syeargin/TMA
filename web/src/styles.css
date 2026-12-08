@@ -216,6 +216,20 @@ main.narrow{max-width:480px}
 .comms-set legend{font-weight:700;font-size:13.5px;color:var(--ink-2);margin-bottom:4px;padding:0}
 .comms-set .check-row{margin:0;font-weight:400}
 .comms-actions{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}
+.comms-actions .btn{margin-right:2px}
+.comms-msg.off .card-b>.send-now{opacity:1}
+.comms-section{align-items:flex-start}
+.comms-set .check-row input,.send-now .check-row input{flex:none}
+.comms-section>span{display:flex;flex-direction:column}
+.comms-section-help{font-weight:400;line-height:1.35}
+.comms-note{display:grid;gap:4px;margin:2px 0 4px 26px;font-size:13.5px;font-weight:600}
+.comms-note textarea{width:100%;resize:vertical}
+.comms-fields{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px 26px}
+.comms-fields .chip{font-size:12.5px;padding:3px 10px}
+.comms-as{margin:12px 0 6px}
+.send-now{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:12px;background:var(--panel-2,var(--bg))}
+.send-now h4{margin:0 0 8px;font-size:15px}
+.send-now label:not(.check-row){display:grid;gap:4px;max-width:420px;margin-bottom:8px}
 .comms-banner{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:10px 14px;margin-top:12px}
 .comms-save{position:sticky;bottom:0;display:flex;gap:8px;justify-content:flex-end;padding:12px 0;margin-top:8px;background:linear-gradient(transparent,var(--bg) 30%)}
 .li.dim{opacity:.6}

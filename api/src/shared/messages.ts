@@ -58,6 +58,8 @@ export type Timing =
   | { kind: "event"; when: string };
 
 export type Choice = { key: string; label: string; on: boolean };
+/** A part of an email a team can leave out. "fixed" parts are always in it. */
+export type Section = Choice & { help: string; fixed?: boolean };
 
 export type MessageConfig = {
   timing: Timing;
@@ -67,6 +69,10 @@ export type MessageConfig = {
   audience: Choice[];
   /** Rules that keep it relevant. */
   rules: Choice[];
+  /** The parts of the email, in the order they appear (no reordering). */
+  sections?: Section[];
+  /** The game-day sheet's details (the tournament packet). */
+  fields?: Choice[];
 };
 
 /** The scheduled messages a team can set up today. Others follow in later stages. */
@@ -80,6 +86,17 @@ export const CONFIG: Partial<Record<MessageId, MessageConfig>> = {
     rules: [
       { key: "skipEmpty", label: "Skip the week if nothing is scheduled and nothing needs an answer", on: true },
       { key: "hideEmpty", label: "Leave out sections with nothing in them", on: true }
+    ],
+    sections: [
+      { key: "note", label: "Coach's note", help: "A few words from staff at the top, for the next email only.", on: false },
+      { key: "needs", label: "Needs your answer", help: "Dates this week they haven't answered, with a link to answer.", on: true },
+      { key: "week", label: "This week", help: "Practices, events and tournaments for the week.", on: true, fixed: true },
+      { key: "next", label: "Next tournament", help: "When to arrive and the first match for the next tournament, with the game-day sheet.", on: true },
+      { key: "jobs", label: "Your jobs this week", help: "Ball cart, volleyballs and ref jobs for their player.", on: true },
+      { key: "signups", label: "Your sign-ups", help: "Team meals they signed up for.", on: true },
+      { key: "results", label: "Last weekend's results", help: "The record from the last tournament.", on: false },
+      { key: "money", label: "Money", help: "Dues still owed and when.", on: true },
+      { key: "pinned", label: "Pinned announcements", help: "Posts pinned to the top of the team page.", on: true }
     ]
   },
   staffDigest: {
@@ -99,7 +116,25 @@ export const CONFIG: Partial<Record<MessageId, MessageConfig>> = {
       { key: "parent", label: "Parents and guardians", on: true },
       { key: "staff", label: "Staff who aren't parents", on: false }
     ],
-    rules: [{ key: "travelOnly", label: "Only for travel tournaments", on: false }]
+    rules: [
+      { key: "travelOnly", label: "Only for travel tournaments", on: false },
+      { key: "update", label: "Send a short update when matches or ref jobs are added after the packet went out", on: true }
+    ],
+    sections: [
+      { key: "note", label: "Coach's note", help: "A few words from staff at the top, for the next packet only.", on: false },
+      { key: "sheet", label: "Game-day sheet", help: "Pick which details show. Empty ones are always left out.", on: true },
+      { key: "where", label: "Where", help: "Venue and address, with a map link.", on: true },
+      { key: "matches", label: "Your matches", help: "The pool schedule with match numbers, when staff have entered it.", on: true },
+      { key: "jobs", label: "Your jobs", help: "Ball cart, volleyballs, meals and ref jobs for their player.", on: true },
+      { key: "bring", label: "Bring", help: "The tournament's checklist.", on: true },
+      { key: "travel", label: "Travel weekend", help: "Team hotel and booking, and a nudge if travel plans are missing. Travel tournaments only.", on: true },
+      { key: "cal", label: "Add to calendar", help: "A link that adds the tournament to their calendar.", on: true }
+    ],
+    fields: [
+      { key: "arrive", label: "Arrive", on: true }, { key: "first", label: "First match", on: true }, { key: "meet", label: "Meet", on: true },
+      { key: "wear", label: "Wear", on: true }, { key: "waves", label: "Waves", on: true }, { key: "parking", label: "Parking", on: true },
+      { key: "admission", label: "Admission", on: true }, { key: "code", label: "Team code", on: true }
+    ]
   },
   availability: {
     timing: { kind: "before", days: 2, time: "18:00", what: "the practice or event" },
@@ -158,7 +193,12 @@ export const NEEDS_FEATURE: Partial<Record<MessageId, "fund" | "calfeed">> = { d
 export const CONFIGURABLE = Object.keys(CONFIG) as MessageId[];
 
 /** A team's saved choices (META#COMMS). Only what the team changed is stored. */
-export type MessageSettings = { on?: boolean; day?: number; time?: string; days?: number; audience?: Record<string, boolean>; rules?: Record<string, boolean> };
+export type MessageSettings = {
+  on?: boolean; day?: number; time?: string; days?: number; audience?: Record<string, boolean>; rules?: Record<string, boolean>;
+  sections?: Record<string, boolean>; fields?: Record<string, boolean>;
+  /** The coach's note for the next send only; cleared once it goes. */
+  note?: string;
+};
 export type TeamComms = {
   messages?: Partial<Record<MessageId, MessageSettings>>;
   /** IANA time zone the times are in. */
@@ -185,7 +225,10 @@ export function effective(msg: MessageId, comms: TeamComms | null | undefined) {
     time: mine.time ?? (t.kind === "event" ? "" : t.time),
     days: mine.days ?? (t.kind === "before" ? t.days : 0),
     audience: Object.fromEntries(c.audience.map((a) => [a.key, mine.audience?.[a.key] ?? a.on])) as Record<string, boolean>,
-    rules: Object.fromEntries(c.rules.map((r) => [r.key, mine.rules?.[r.key] ?? r.on])) as Record<string, boolean>
+    rules: Object.fromEntries(c.rules.map((r) => [r.key, mine.rules?.[r.key] ?? r.on])) as Record<string, boolean>,
+    sections: Object.fromEntries((c.sections ?? []).map((x) => [x.key, x.fixed ? true : mine.sections?.[x.key] ?? x.on])) as Record<string, boolean>,
+    fields: Object.fromEntries((c.fields ?? []).map((x) => [x.key, mine.fields?.[x.key] ?? x.on])) as Record<string, boolean>,
+    note: (mine.note ?? "").trim()
   };
 }
 

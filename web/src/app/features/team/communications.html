@@ -79,11 +79,93 @@
               }
             </fieldset>
             }
+            @if (m.config.sections?.length) {
+            <fieldset class="comms-set">
+              <legend>What’s included</legend>
+              @for (x of m.config.sections!; track x.key) {
+                <label class="check-row comms-section">
+                  <input type="checkbox" [checked]="x.fixed || (d.sections?.[x.key] ?? x.on)" [disabled]="x.fixed" (change)="setSection(m.id, x.key, $any($event.target).checked)">
+                  <span><span>{{ x.label }}@if (x.fixed) {<span class="small muted"> · always</span>}</span><span class="small muted comms-section-help">{{ x.help }}</span></span>
+                </label>
+                @if (x.key === 'note' && (d.sections?.['note'] ?? x.on)) {
+                  <label class="comms-note" [for]="m.id + '-note'">Note for the next {{ m.id === 'packet' ? 'packet' : 'email' }}
+                    <textarea [id]="m.id + '-note'" rows="3" maxlength="1000" [value]="d.note ?? ''" (input)="setNote(m.id, $any($event.target).value)" placeholder="A few lines from the coaches. Shown at the top, then cleared once it’s sent."></textarea>
+                  </label>
+                }
+                @if (x.key === 'sheet' && m.config.fields?.length && (d.sections?.['sheet'] ?? x.on)) {
+                  <div class="comms-fields" role="group" [attr.aria-label]="'Game-day sheet rows in the ' + m.label">
+                    @for (f of m.config.fields!; track f.key) {
+                      <button class="chip" type="button" [attr.aria-pressed]="d.fields?.[f.key] ?? f.on" (click)="setField(m.id, f.key, !(d.fields?.[f.key] ?? f.on))">{{ f.label }}</button>
+                    }
+                  </div>
+                }
+              }
+              <div class="small muted">Parts with nothing to show are left out of that person’s email.</div>
+            </fieldset>
+            }
             <div class="comms-actions">
               <button class="link-btn small" type="button" (click)="showPreview(m)" [attr.aria-expanded]="preview()?.msg === m.id">{{ preview()?.msg === m.id ? 'Hide preview' : 'Preview' }}</button>
               <button class="link-btn small" type="button" (click)="test(m)" [disabled]="busy()">Send me a test</button>
+              @if (scheduled.includes(m.id)) {
+                <button class="link-btn small" type="button" (click)="openSend(m)" [attr.aria-expanded]="sending()?.msg === m.id" [disabled]="dirty() || p.clubEmail === false" [title]="dirty() ? 'Save your changes first' : ''">Send now…</button>
+              }
             </div>
+            @if (sending(); as sn) { @if (sn.msg === m.id) {
+              <div class="send-now" role="region" [attr.aria-label]="'Send the ' + m.label + ' now'">
+                <h4>Send the {{ m.label.toLowerCase() }} now</h4>
+                @if (sn.loading && !sn.plan) {
+                  <p class="small muted">Working out who gets it…</p>
+                } @else if (sn.plan; as pl) {
+                  @if (pl.targets.length > 1) {
+                    <label [for]="m.id + '-target'">{{ m.id === 'packet' ? 'Tournament' : m.id === 'dues' ? 'Due date' : 'For' }}
+                      <select [id]="m.id + '-target'" (change)="openSend(m, $any($event.target).value)">
+                        @for (t of pl.targets; track t.key) { <option [value]="t.key" [selected]="t.key === sn.target">{{ t.label }}</option> }
+                      </select>
+                    </label>
+                  } @else if (pl.targets.length === 1 && m.id !== 'weekly' && m.id !== 'staffDigest') {
+                    <p class="small"><b>{{ pl.targets[0].label }}</b></p>
+                  }
+                  @if (pl.plan; as x) {
+                    <p class="small">Goes to <b>{{ x.reach }} {{ x.reach === 1 ? 'person' : 'people' }}</b>, the same people the scheduled one would, each with their own details.</p>
+                    @if (x.leftOut.off.length || x.leftOut.noEmail.length) {
+                      <p class="small muted">
+                        @if (x.leftOut.off.length) { Left out because they turned it off: {{ x.leftOut.off.join(', ') }}. }
+                        @if (x.leftOut.noEmail.length) { No email address: {{ x.leftOut.noEmail.join(', ') }}. }
+                      </p>
+                    }
+                    @if (x.already) {
+                      <fieldset class="comms-set">
+                        <legend>{{ x.already }} of them already got it</legend>
+                        <label class="check-row"><input type="radio" [name]="m.id + '-who'" [checked]="!sn.onlyNew" (change)="setSending({ onlyNew: false })"> Everyone again</label>
+                        <label class="check-row"><input type="radio" [name]="m.id + '-who'" [checked]="sn.onlyNew" (change)="setSending({ onlyNew: true })"> Only people who haven’t had it ({{ x.reach - x.already }})</label>
+                      </fieldset>
+                    }
+                    @if (m.id === 'packet') {
+                      <label class="check-row"><input type="checkbox" [checked]="sn.updated" (change)="setSending({ updated: $any($event.target).checked })"> Mark it as updated (“Updated:” in the subject)</label>
+                      @if (x.scheduledAt) { <p class="small muted">This takes the place of the packet scheduled for {{ when(x.scheduledAt) }}.</p> }
+                    } @else if (x.scheduledAt) {
+                      <label class="check-row"><input type="checkbox" [checked]="sn.skipNext" (change)="setSending({ skipNext: $any($event.target).checked })"> Skip the scheduled one on {{ when(x.scheduledAt) }}</label>
+                    }
+                    @if (pl.paused) { <p class="small muted">Scheduled emails are paused; this one goes anyway.</p> }
+                    <div class="comms-actions">
+                      <button class="btn primary" type="button" (click)="confirmSend(m)" [disabled]="busy() || sn.loading || !sendCount()">{{ busy() ? 'Sending…' : 'Send to ' + sendCount() + (sendCount() === 1 ? ' person' : ' people') }}</button>
+                      <button class="link-btn small" type="button" (click)="previewSend(m)">Preview</button>
+                      <button class="link-btn small" type="button" (click)="sending.set(null)">Cancel</button>
+                    </div>
+                    <p class="small muted">Once an hour at most. It shows under Recently sent on the Upcoming tab, with your name.</p>
+                  } @else {
+                    <p class="small muted">{{ m.id === 'packet' ? 'There’s no tournament coming up to send a packet for.' : m.id === 'dues' ? 'There’s no due date to remind families about.' : 'Nothing is coming up that takes an answer.' }}</p>
+                  }
+                }
+              </div>
+            } }
             @if (preview(); as pv) { @if (pv.msg === m.id) {
+              @if (staffGetIt(m) && !sending()) {
+                <nav class="chips comms-as" aria-label="Show the preview as">
+                  <button class="chip" type="button" [attr.aria-pressed]="previewAs() === 'family'" (click)="previewAs.set('family')">As a family</button>
+                  <button class="chip" type="button" [attr.aria-pressed]="previewAs() === 'staff'" (click)="previewAs.set('staff')">As staff</button>
+                </nav>
+              }
               <p class="small muted"><b>{{ pv.subject }}</b><br>{{ pv.note }}</p>
               <iframe class="email-preview" sandbox="" [srcdoc]="pv.html" [title]="'Preview of the ' + m.label"></iframe>
             } }
@@ -235,6 +317,22 @@
           <div class="empty">Nothing scheduled in the next two weeks. Turn messages on under Messages.</div>
         }
         <p class="small muted" style="margin-top:10px">People with nothing that week don’t get an email when “Skip the week” is on, so fewer may go out than shown.</p>
+      </div>
+    </section>
+    <section class="card" style="margin-top:14px">
+      <div class="card-h"><h3>Recently sent</h3></div>
+      <div class="card-b">
+        @for (l of p.recent ?? []; track l.at) {
+          <div class="li">
+            <div class="grow">
+              <b>{{ sentWhen(l) }}</b> <span class="pill" [class.p-warn]="l.manual" [class.p-mute]="!l.manual" style="margin-left:6px">{{ l.manual ? 'Sent now' : 'Scheduled' }}</span>
+              <div>{{ l.label }}</div>
+              <div class="small muted">{{ l.queued }} {{ l.queued === 1 ? 'email' : 'emails' }}@if (l.byName) { · sent by {{ l.byName }} }</div>
+            </div>
+          </div>
+        } @empty {
+          <div class="empty">Nothing sent in the last 30 days.</div>
+        }
       </div>
     </section>
   }

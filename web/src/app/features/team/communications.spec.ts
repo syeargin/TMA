@@ -57,3 +57,100 @@ describe('Communications: delivery health', () => {
     ]);
   });
 });
+
+describe('Communications: what’s included and Send now', () => {
+  const weekly = {
+    id: 'weekly', label: 'Weekly at-a-glance', help: 'The week ahead.', schedule: 'on Sundays at 6:00 PM', reach: 3,
+    config: {
+      timing: { kind: 'weekly' as const, day: 0, time: '18:00' },
+      audience: [{ key: 'parent', label: 'Families', on: true }, { key: 'staff', label: 'Staff', on: true }], rules: [],
+      sections: [
+        { key: 'note', label: 'A note from the coaches', on: false, help: 'At the top.' },
+        { key: 'week', label: 'This week', on: true, help: 'Every date.', fixed: true },
+        { key: 'results', label: 'Last weekend’s results', on: false, help: 'Won and lost.' }
+      ]
+    },
+    settings: { on: true, kind: 'weekly', day: 0, time: '18:00', days: 0, audience: { parent: true, staff: true }, rules: {}, sections: { note: false, week: true, results: false } }
+  };
+  const page: CommsPage = {
+    timeZone: 'America/New_York', pauseUntil: null, messages: [weekly], upcoming: [], catalog: [],
+    recent: [{ at: '2026-11-03T15:00:00Z', msg: 'weekly', label: 'Weekly at-a-glance', queued: 3, manual: true, byName: 'Sam Owner' }]
+  };
+  const settle = async () => { await new Promise((r) => setTimeout(r, 0)); TestBed.tick(); };
+
+  function setUp(api: Record<string, unknown>) {
+    TestBed.configureTestingModule({
+      imports: [Communications],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: { comms: () => Promise.resolve(structuredClone(page)), commsHealth: () => new Promise(() => {}), ...api } },
+        { provide: TeamStore, useValue: { teamId: signal('t13'), changed: new Subject<string[]>() } }
+      ]
+    });
+    const f = TestBed.createComponent(Communications);
+    f.detectChanges();
+    return f;
+  }
+
+  it('turns sections on and off, writes a note, and previews the unsaved settings as family or staff', async () => {
+    const previews: any[] = [];
+    const saves: any[] = [];
+    const f = setUp({
+      previewComms: (_t: string, _m: string, req: any) => { previews.push(req); return Promise.resolve({ subject: 'Your week', html: '<p>hi</p>', text: '', empty: false, sendDate: '', family: 'Maya' }); },
+      saveComms: (_t: string, v: any) => { saves.push(v); return Promise.resolve({}); }
+    });
+    await settle();
+    const el = f.nativeElement as HTMLElement;
+    const boxes = [...el.querySelectorAll<HTMLInputElement>('.comms-section input')];
+    expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[false, false], [true, true], [false, false]]);
+    boxes[0].click();
+    await settle();
+    const note = el.querySelector<HTMLTextAreaElement>('#weekly-note')!;
+    note.value = 'Bring a jacket!';
+    note.dispatchEvent(new Event('input'));
+    boxes[2].click();
+    await settle();
+    [...el.querySelectorAll<HTMLButtonElement>('.comms-actions .link-btn')].find((b) => b.textContent!.trim() === 'Preview')!.click();
+    await settle();
+    expect(previews[0]).toMatchObject({ as: 'family', settings: { sections: { note: true, results: true }, note: 'Bring a jacket!' } });
+    expect(el.textContent).toContain('with your unsaved changes');
+    [...el.querySelectorAll<HTMLButtonElement>('.comms-as .chip')].find((b) => b.textContent!.includes('As staff'))!.click();
+    await new Promise((r) => setTimeout(r, 450));
+    await settle();
+    expect(previews.at(-1)).toMatchObject({ as: 'staff' });
+    el.querySelector<HTMLButtonElement>('.comms-save .btn.primary')!.click();
+    await settle();
+    expect(saves[0].messages.weekly).toMatchObject({ sections: { note: true, results: true }, note: 'Bring a jacket!' });
+  });
+
+  it('sends now to everyone the scheduled one would reach, and lists it under Recently sent', async () => {
+    const sent: any[] = [];
+    const f = setUp({
+      sendNowPlan: () => Promise.resolve({
+        targets: [{ key: 'weekly:2026-11-08', label: 'This week' }], target: 'weekly:2026-11-08', paused: false,
+        plan: { reach: 3, already: 1, sentBefore: true, leftOut: { off: ['Ollie (Ella’s family)'], noEmail: [] }, scheduledAt: '2026-11-08T23:00:00Z', scheduledKey: 'weekly:2026-11-08' }
+      }),
+      sendNow: (_t: string, _m: string, v: any) => { sent.push(v); return Promise.resolve({ queued: 2, empty: 0, skipped: 'weekly:2026-11-08' }); }
+    });
+    await settle();
+    const el = f.nativeElement as HTMLElement;
+    [...el.querySelectorAll<HTMLButtonElement>('.comms-actions .link-btn')].find((b) => b.textContent!.includes('Send now'))!.click();
+    await settle();
+    const panel = el.querySelector('.send-now')!;
+    const text = panel.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('Goes to 3 people');
+    expect(text).toContain('turned it off: Ollie (Ella’s family)');
+    expect(text).toContain('Skip the scheduled one on Sun, Nov 8 at 6:00 PM');
+    panel.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    await settle();
+    const go = panel.querySelector<HTMLButtonElement>('.btn.primary')!;
+    expect(go.textContent!.trim()).toBe('Send to 2 people');
+    go.click();
+    await settle();
+    expect(sent[0]).toEqual({ target: 'weekly:2026-11-08', onlyNew: true, updated: false, skipNext: true });
+    expect(el.textContent).toContain('Sent the weekly at-a-glance to 2 people');
+    [...el.querySelectorAll<HTMLButtonElement>('nav .chip')].find((b) => b.textContent!.includes('Upcoming'))!.click();
+    await settle();
+    expect(el.textContent!.replace(/\s+/g, ' ')).toContain('3 emails · sent by Sam Owner');
+  });
+});
