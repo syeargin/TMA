@@ -344,14 +344,18 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "ref-jobs", role: "staff", title: "Assign ref jobs",
     summary: "Fill each family's work duties at a tournament, by rotation or by hand.",
-    keywords: ["ref", "refs", "referee", "work", "duty", "duties", "line judge", "scorebook", "scorekeeper", "rotation", "jobs", "assign"],
+    keywords: ["ref", "refs", "referee", "work", "duty", "duties", "line judge", "scorebook", "scorekeeper", "rotation", "jobs", "assign", "share", "group chat", "friends", "grandparents", "link"],
     steps: [
       "Open the **Tournaments** tab, tap the tournament, then **Ref jobs**.",
       "Tap **Fill by rotation** to share the jobs (book, score, lines and so on) out across each group.",
       "Change any job by hand in the list.",
-      "Two groups working courts separately? Tap **Edit A/B groups** and put each player in A or B."
+      "Two groups working courts separately? Tap **Edit A/B groups** and put each player in A or B.",
+      "To send a group its jobs, tap **Share…** at the top of the tournament, pick the group, then share the picture, copy the text, or copy the link. Everyone in the group sees the whole group's jobs, by player or by match."
     ],
-    tips: ["Families see their own jobs in the tournament packet email before the tournament."],
+    tips: [
+      "Families see their own jobs in the tournament packet email before the tournament.",
+      "**Share…** also makes a page for friends and family: dates, where, the match schedule and scores, with no sign-in. First names only; turn a link off or replace it any time."
+    ],
     shot: { file: "ref-jobs.webp", alt: "A tournament's ref jobs with Fill by rotation" },
     go: { label: "Open tournaments", path: "tournaments" },
     feature: "refjobs", places: ["tournament:ref", "tournament"], related: ["game-day-sheet", "communications"]

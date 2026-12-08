@@ -320,3 +320,17 @@ export interface AdminHelp {
   via: Record<string, number>;
   popular: Record<string, { ids: string[]; from: 'counts' | 'starter' }>;
 }
+
+/** A link to share outside the team (lib/share.ts). */
+export interface ShareLink { code: string; on: boolean; path: string; opens: number; createdAt: string; options?: { works: boolean; results: boolean; roster: boolean }; sharedAt?: string }
+export interface ShareInfo {
+  endsOn: string; canTournament: boolean; tournament: ShareLink | null;
+  ref: { group: 'A' | 'B' | 'all'; label: string; players: number; works: number; jobsChangedAt: string | null; link: ShareLink | null }[];
+}
+export interface PublicRow { id: string; work: boolean; label: string; time: string; court: string; date: string; text: string; ifWe?: 'win' | 'lose'; result?: 'W' | 'L'; score?: string }
+export interface RefMatchView { id: string; date: string; label: string; time: string; court: string; teams: string; jobs: { job: string; who: string }[] }
+interface PublicBase { over: boolean; team: string; club: string; colors?: { primary: string; accent: string }; title: string; date: string; endDate: string; updatedAt: string }
+export type PublicShare =
+  | (PublicBase & { kind: 'tournament'; place: { venue: string; address: string; city: string; map: string }; days: { date: string; pool: string; rows: PublicRow[] }[];
+      record: { won: number; lost: number } | null; next: string | null; roster: { first: string; jersey: string }[]; works: boolean; results: boolean; today: string })
+  | (PublicBase & { kind: 'ref'; group: 'A' | 'B' | 'all'; groupLabel: string; matches: RefMatchView[]; players: { first: string; items: { what: string; where: string }[] }[]; off: string[] });

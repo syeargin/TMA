@@ -14,13 +14,13 @@ export type ShareCard = { kicker: string; title: string; when: string; headline:
 
 const W = 1080, H = 1350, MAX_ROWS = 9;
 /** The Teem Hub band along the bottom of every picture: navy, a red top edge, the white logo. */
-const BAND = 150, NAVY = '#15294D', RED = '#C8323E';
+export const BAND = 150, NAVY = '#15294D', RED = '#C8323E';
 export const BRAND_HOST = 'teemhub.net';
 export const CREDIT = `— Shared from Teem Hub · ${BRAND_HOST}`;
 
 let logo: Promise<HTMLImageElement | null> | null = null;
 /** The white logo as a PNG (same origin, so the canvas can still be saved; PNG because some browsers mark a canvas unsaveable after drawing SVG). */
-function whiteLogo(): Promise<HTMLImageElement | null> {
+export function whiteLogo(): Promise<HTMLImageElement | null> {
   logo ??= new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/brand/email-logo-white.png'; });
   return logo;
 }

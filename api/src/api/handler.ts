@@ -1,3 +1,4 @@
+import { sharePublicRoutes, shareRoutes } from "./routes/share.js";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { HttpError, json } from "./http.js";
 import { Router } from "./router.js";
@@ -54,6 +55,7 @@ matchRoutes(router);
 usageRoutes(router);
 calendarRoutes(router);
 feedbackRoutes(router);
+shareRoutes(router);
 
 /** Routes that need no sign-in (template.yaml gives them no authorizer). */
 export const publicRouter = new Router();
@@ -62,6 +64,7 @@ helpPublicRoutes(publicRouter);
 usagePublicRoutes(publicRouter);
 calendarPublicRoutes(publicRouter);
 feedbackPublicRoutes(publicRouter);
+sharePublicRoutes(publicRouter);
 
 export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyStructuredResultV2> {
   const method = event.requestContext.http.method;
