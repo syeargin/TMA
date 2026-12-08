@@ -45,7 +45,8 @@ export class Communications extends Page {
   /** Only which message is previewed, so a new preview doesn't load another. */
   private readonly previewMsg = computed(() => this.preview()?.msg);
   /** Who the preview is shown as: a family, or a staff member. */
-  readonly previewAs = signal<'family' | 'staff'>('family');
+  readonly viewAs = signal<Record<string, 'family' | 'staff'>>({});
+  asOf(id: string) { return this.viewAs()[id] ?? 'family'; }
   /** The upcoming tournaments the packet preview can be shown for, and the one picked. */
   readonly previewTargets = signal<{ key: string; label: string }[]>([]);
   readonly previewTarget = signal('');
@@ -89,7 +90,7 @@ export class Communications extends Page {
     effect(() => {
       const open = this.previewMsg();
       const d = open ? this.drafts()[open] : undefined;
-      this.previewAs();
+      this.viewAs();
       this.previewTarget();
       if (!open || !d) return;
       untracked(() => {
@@ -108,7 +109,27 @@ export class Communications extends Page {
       this.timeZone.set(p.timeZone);
       this.pauseUntil.set(p.pauseUntil ?? '');
       this.dirty.set(false);
+      if (p.messages.some((m) => m.id === 'packet')) void this.loadTargets();
     } catch (err) { this.error.set((err as Error).message); }
+  }
+
+  /** The upcoming tournaments the packet can be previewed for. */
+  async loadTargets() {
+    try {
+      const plan = await this.api.sendNowPlan(this.store.teamId(), 'packet');
+      this.previewTargets.set(plan.targets);
+      if (!plan.targets.some((t) => t.key === this.previewTarget())) this.previewTarget.set(plan.target ?? '');
+    } catch { /* the picker stays hidden */ }
+  }
+
+  /** Picking who to preview as, or which tournament, opens that message's preview. */
+  setViewAs(m: CommsMessage, as: 'family' | 'staff') {
+    this.viewAs.set({ ...this.viewAs(), [m.id]: as });
+    if (this.preview()?.msg !== m.id) void this.showPreview(m);
+  }
+  pickTarget(m: CommsMessage, key: string) {
+    this.previewTarget.set(key);
+    if (this.preview()?.msg !== m.id) void this.showPreview(m);
   }
 
   /** Delivery health loads on its own, so a slow or failed load never holds up the settings. */
@@ -192,17 +213,7 @@ export class Communications extends Page {
   async showPreview(m: CommsMessage) {
     if (this.preview()?.msg === m.id) { this.preview.set(null); this.wanted = ''; return; }
     this.wanted = m.id;
-    this.previewTargets.set([]);
-    this.previewTarget.set('');
-    if (m.id === 'packet') {
-      // Which tournament to show it for: the next one unless another is picked.
-      try {
-        const plan = await this.api.sendNowPlan(this.store.teamId(), m.id);
-        if (this.wanted !== m.id) return;
-        this.previewTargets.set(plan.targets);
-        this.previewTarget.set(plan.target ?? '');
-      } catch { /* the preview below says what's wrong */ }
-    }
+    if (m.id === 'packet' && !this.previewTargets().length) await this.loadTargets();
     await this.loadPreview(m.id);
   }
 
@@ -211,7 +222,7 @@ export class Communications extends Page {
     const m = this.page()?.messages.find((x) => x.id === id);
     if (!m) return;
     this.error.set('');
-    const as = this.canViewAs(m) ? this.previewAs() : 'family';
+    const as = this.canViewAs(m) ? this.asOf(m.id) : 'family';
     const target = m.id === 'packet' ? this.previewTarget() : '';
     const req = { settings: this.body(this.draft(m.id)), as, ...(target ? { target } : {}) };
     const key = JSON.stringify([id, req]);
@@ -234,8 +245,8 @@ export class Communications extends Page {
   test(m: CommsMessage) {
     return this.run(async () => {
       const r = await this.api.testComms(this.store.teamId(), m.id, {
-        settings: this.body(this.draft(m.id)), as: this.canViewAs(m) ? this.previewAs() : 'family',
-        ...(m.id === 'packet' && this.preview()?.msg === 'packet' && this.previewTarget() ? { target: this.previewTarget() } : {})
+        settings: this.body(this.draft(m.id)), as: this.canViewAs(m) ? this.asOf(m.id) : 'family',
+        ...(m.id === 'packet' && this.previewTarget() ? { target: this.previewTarget() } : {})
       });
       this.notice.set(`Sent this week’s ${m.label.toLowerCase()} to ${r.to}, as one person on the team would get it.`);
     });

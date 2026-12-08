@@ -103,6 +103,23 @@
               <div class="small muted">Parts with nothing to show are left out of that person’s email.</div>
             </fieldset>
             }
+            @if (canViewAs(m)) {
+              <div class="comms-view">
+                <nav class="chips comms-as" [attr.aria-label]="'Preview the ' + m.label + ' as'">
+                  <span class="small muted">Preview as</span>
+                  <button class="chip" type="button" [attr.aria-pressed]="asOf(m.id) === 'family'" (click)="setViewAs(m, 'family')">A family</button>
+                  <button class="chip" type="button" [attr.aria-pressed]="asOf(m.id) === 'staff'" (click)="setViewAs(m, 'staff')">A coach</button>
+                </nav>
+                @if (m.id === 'packet') {
+                  <label class="comms-target" for="packet-preview-target">Tournament
+                    <select id="packet-preview-target" [disabled]="!previewTargets().length" (change)="pickTarget(m, $any($event.target).value)">
+                      @for (t of previewTargets(); track t.key) { <option [value]="t.key" [selected]="t.key === previewTarget()">{{ targetName(t.label) }}</option> }
+                      @empty { <option value="">No tournaments coming up</option> }
+                    </select>
+                  </label>
+                }
+              </div>
+            }
             <div class="comms-actions">
               <button class="link-btn small" type="button" (click)="showPreview(m)" [attr.aria-expanded]="preview()?.msg === m.id">{{ preview()?.msg === m.id ? 'Hide preview' : 'Preview' }}</button>
               <button class="link-btn small" type="button" (click)="test(m)" [disabled]="busy()">Send me a test</button>
@@ -158,24 +175,6 @@
               </div>
             } }
             @if (preview(); as pv) { @if (pv.msg === m.id) {
-              @if (!sending() && (canViewAs(m) || previewTargets().length)) {
-                <div class="comms-view">
-                  @if (canViewAs(m)) {
-                    <nav class="chips comms-as" aria-label="Preview as">
-                      <span class="small muted">Preview as</span>
-                      <button class="chip" type="button" [attr.aria-pressed]="previewAs() === 'family'" (click)="previewAs.set('family')">A family</button>
-                      <button class="chip" type="button" [attr.aria-pressed]="previewAs() === 'staff'" (click)="previewAs.set('staff')">A coach</button>
-                    </nav>
-                  }
-                  @if (m.id === 'packet' && previewTargets().length) {
-                    <label class="comms-target" for="packet-preview-target">Tournament
-                      <select id="packet-preview-target" (change)="previewTarget.set($any($event.target).value)">
-                        @for (t of previewTargets(); track t.key) { <option [value]="t.key" [selected]="t.key === previewTarget()">{{ targetName(t.label) }}</option> }
-                      </select>
-                    </label>
-                  }
-                </div>
-              }
               <p class="small muted"><b>{{ pv.subject }}</b><br>{{ pv.note }}</p>
               <iframe class="email-preview" sandbox="" [srcdoc]="pv.html" [title]="'Preview of the ' + m.label"></iframe>
             } }
