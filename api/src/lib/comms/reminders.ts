@@ -8,6 +8,7 @@ import type { effective } from "../../shared/messages.js";
 import { duesOwed, has, isStaff, money, playerShort, str, type Member, type Team } from "./content.js";
 import { addDays, shortDate, takesRsvp, type Item } from "./schedule.js";
 import { signAnswer } from "./tokens.js";
+import { firstMatch, matchDays, refJobs, type MatchDay } from "./tournament.js";
 
 type Eff = NonNullable<ReturnType<typeof effective>>;
 type Row = Record<string, unknown>;
@@ -57,7 +58,11 @@ export function audienceFor(t: Team, msg: string, audience: Record<string, boole
 
 export type PacketContent = {
   eid: string; title: string; dates: string; place: string; travel: boolean;
+  /** A map search for the place, when there is one. */
+  map: string;
   rows: { label: string; value: string }[];
+  /** The matches staff entered, by day (lib/comms/tournament.ts). */
+  matches: MatchDay[];
   bring: string[];
   hotel: { name: string; by: string; code: string; link: string } | null;
   travelMissing: boolean;
@@ -65,26 +70,34 @@ export type PacketContent = {
   playerFirst: string;
 };
 
-export function packetContent(t: Team, m: Member, eid: string): PacketContent | null {
+/** The game-day sheet's details, keyed as the team switches them on and off (CONFIG.packet.fields). */
+const SHEET: [key: string, label: string, field: string][] = [
+  ["arrive", "Arrive", "arrival"], ["first", "First match", "start"], ["meet", "Meet", "meet"], ["wear", "Wear", "uniforms"],
+  ["waves", "Waves", "waves"], ["parking", "Parking", "parking"], ["admission", "Admission", "admissions"], ["code", "Team code", "teamCode"]
+];
+
+export function packetContent(t: Team, m: Member, eid: string, fields: Record<string, boolean> = {}): PacketContent | null {
   const e = t.events.find((x) => x.eid === eid);
   if (!e) return null;
   const pid = m.roles.includes("parent") ? m.pid : "";
   const player = t.players.find((p) => p.pid === pid);
   const place = [str(e.location), str(e.address) || str(e.city)].filter(Boolean).join(", ");
-  const rows = ([
-    ["Arrive", e.arrival], ["First match", e.start], ["Meet", e.meet], ["Wear", e.uniforms], ["Waves", e.waves],
-    ["Parking", e.parking], ["Admission", e.admissions], ["Team code", e.teamCode]
-  ] as [string, unknown][]).filter(([, v]) => str(v)).map(([label, v]) => ({ label, value: str(v) }));
+  // "First match" falls back to the first match staff entered, with its number and court.
+  const value = (key: string, field: string) => str(e[field]) || (key === "first" ? firstMatch(t, eid) : "");
+  const rows = SHEET.filter(([key]) => fields[key] !== false).map(([key, label, field]) => ({ label, value: value(key, field) })).filter((r) => r.value);
   const jobs: string[] = [];
   if (pid) {
     if (e.cartPid === pid) jobs.push("Your family brings the ball cart.");
     if (e.ballsPid === pid || e.dutyPid === pid) jobs.push("Your family brings the volleyballs.");
     if (has(t, "meals")) for (const meal of t.meals.filter((x) => x.eid === eid && x.claimedBy === pid)) jobs.push(`You signed up for ${str(meal.meal)}${meal.day ? ` (${shortDate(str(meal.day))})` : ""}.`);
+    jobs.push(...refJobs(t, pid, [eid]));
   }
   const travel = !!e.travel && has(t, "travel");
   const plans = pid ? (t.family[pid]?.travel as Row | undefined) ?? {} : {};
   return {
     eid, title: str(e.title), dates: range(str(e.date), str(e.endDate)), place, travel, rows,
+    map: place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}` : "",
+    matches: matchDays(t, eid),
     bring: ((e.checklist as string[] | undefined) ?? []).filter(Boolean).slice(0, 20),
     hotel: travel && e.hotel ? { name: str(e.hotel), by: str(e.hotelBy), code: str(e.hotelCode), link: str(e.hotelLink) } : null,
     travelMissing: travel && !!pid && !plans[eid],

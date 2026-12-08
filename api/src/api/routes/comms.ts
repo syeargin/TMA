@@ -7,8 +7,9 @@ import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
 import { loadTeam, recipients, type Member } from "../../lib/comms/content.js";
-import { commsKey, getComms, occurrences, prepare, scheduleText, sends, SETTABLE, zoneOf, type Planned } from "../../lib/comms/planner.js";
+import { commsKey, getComms, occurrences, prepare, scheduleText, SCHEDULED, sends, SETTABLE, zoneOf, type Planned } from "../../lib/comms/planner.js";
 import { audienceFor, targets } from "../../lib/comms/reminders.js";
+import { manualTargets, plan, recentSends, sendNow, TooSoon } from "../../lib/comms/send-now.js";
 import { feedAlertAudience } from "../../lib/comms/feed-notices.js";
 import { feedSamples } from "../../lib/mail/feed-mail.js";
 import { readAnswer, readUnsub } from "../../lib/comms/tokens.js";
@@ -39,12 +40,30 @@ const msgSettings = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, "use a time like 18:00").optional(),
   days: z.number().int().min(1).max(14).optional(),
   audience: z.record(z.string(), z.boolean()).optional(),
-  rules: z.record(z.string(), z.boolean()).optional()
+  rules: z.record(z.string(), z.boolean()).optional(),
+  sections: z.record(z.string(), z.boolean()).optional(),
+  fields: z.record(z.string(), z.boolean()).optional(),
+  note: z.string().max(1000).optional()
 });
 const commsSchema = z.object({
   messages: z.partialRecord(settable, msgSettings).default({}),
   timeZone: z.string().max(60).refine(validTimeZone, "That isn't a time zone.").optional(),
   pauseUntil: date.nullable().optional()
+});
+const previewSchema = z.object({
+  settings: msgSettings.optional(),
+  as: z.enum(["family", "staff"]).default("family"),
+  target: z.string().max(120).optional(),
+  /** The packet's short "matches and jobs are in" follow-up. */
+  update: z.boolean().default(false),
+  /** "Updated: " in front of the subject. */
+  updated: z.boolean().default(false)
+});
+const sendNowSchema = z.object({
+  target: z.string().max(120).optional(),
+  onlyNew: z.boolean().default(false),
+  updated: z.boolean().default(false),
+  skipNext: z.boolean().default(true)
 });
 const skipSchema = z.object({ key: z.string().max(120).regex(/^(weekly|staffDigest|packet|availability|dues|dues-late):[A-Za-z0-9_.:-]+$/), skip: z.boolean() });
 const OPTIONAL = (Object.keys(MESSAGES) as MessageId[]).filter((m) => !MESSAGES[m].required);
@@ -57,13 +76,20 @@ function tidy(messages: Record<string, z.infer<typeof msgSettings>>) {
     const c = CONFIG[msg as MessageId]!;
     const pick = (rec: Record<string, boolean> | undefined, allowed: string[]) =>
       rec ? Object.fromEntries(Object.entries(rec).filter(([k]) => allowed.includes(k))) : undefined;
-    out[msg] = { ...s, audience: pick(s.audience, c.audience.map((a) => a.key)), rules: pick(s.rules, c.rules.map((r) => r.key)) };
+    const note = s.note?.trim();
+    out[msg] = {
+      ...s, audience: pick(s.audience, c.audience.map((a) => a.key)), rules: pick(s.rules, c.rules.map((r) => r.key)),
+      sections: pick(s.sections, (c.sections ?? []).filter((x) => !x.fixed).map((x) => x.key)),
+      fields: pick(s.fields, (c.fields ?? []).map((x) => x.key)),
+      note: (c.sections ?? []).some((x) => x.key === "note") && note ? note : undefined
+    };
   }
   return out;
 }
 
 /** A stand-in recipient for previews and tests: the first family, or a staff member with every included role. */
-function sampleMember(t: Awaited<ReturnType<typeof loadTeam>>, msg: string, c: TeamComms | null): Member | null {
+function sampleMember(t: Awaited<ReturnType<typeof loadTeam>>, msg: string, c: TeamComms | null, as: "family" | "staff" = "family"): Member | null {
+  if (as === "staff" && msg !== "staffDigest") return { sub: "preview", roles: ["coach"], pid: "", email: "", firstName: "", notifyOff: [] };
   if (msg === "staffDigest") {
     const e = effective("staffDigest", c)!;
     return { sub: "preview", roles: Object.keys(e.audience).filter((r) => e.audience[r]), pid: "", email: "", firstName: "", notifyOff: [] };
@@ -108,7 +134,7 @@ export function commsRoutes(r: Router) {
     return json(200, {
       // False when the club is inactive or doesn't include Team emails: nothing on this page is sent.
       clubEmail: a.club.status === "active" && allows(a.club, "email"),
-      timeZone: zoneOf(c), pauseUntil: c?.pauseUntil ?? null, messages, upcoming,
+      timeZone: zoneOf(c), pauseUntil: c?.pauseUntil ?? null, messages, upcoming, recent: await recentSends(a.teamId),
       catalog: (Object.keys(MESSAGES) as MessageId[]).map((id) => ({ id, ...MESSAGES[id] }))
     });
   });
@@ -149,15 +175,22 @@ export function commsRoutes(r: Router) {
     return json(200, { key: b.key, skipped: b.skip });
   });
 
-  /** This week's email as one family (or one staff member) would get it, from the team's real records. */
-  for (const action of ["preview", "test"] as const) {
-    r.on(action === "preview" ? "GET" : "POST", `/teams/{teamId}/comms/{msg}/${action}`, async ({ caller, params }) => {
+  /**
+   * This week's email as one family (or one staff member) would get it, from the team's real records.
+   * POST .../preview takes the settings being edited (not saved yet), who to show it as, and a target
+   * from Send now; POST .../test takes the same and emails it to you.
+   */
+  for (const [method, action] of [["GET", "preview"], ["POST", "preview"], ["POST", "test"]] as const) {
+    r.on(method, `/teams/{teamId}/comms/{msg}/${action}`, async ({ caller, params, body }) => {
       const a = await loadAccess(caller, checkId(params.teamId, "team"));
       a.require("settings");
       const parsed = settable.safeParse(params.msg);
       if (!parsed.success) throw notFound("There's no message with that name.");
       const msg = parsed.data as Planned | "payment" | "announcement" | "change" | "feedAlert";
-      const c = await getComms(a.teamId);
+      const b = method === "POST" && body ? parseBody(previewSchema, body) : previewSchema.parse({});
+      const saved = await getComms(a.teamId);
+      // The draft settings stand in for the saved ones.
+      const c = (b.settings ? { ...saved, messages: { ...saved?.messages, ...tidy({ [msg]: b.settings }) } } : saved) as TeamComms | null;
       const t = await loadTeam(a.teamId, a.clubId);
       let data: Record<string, unknown>;
       let empty = false, sendDate = "", family = "";
@@ -170,12 +203,13 @@ export function commsRoutes(r: Router) {
         const latest = msg === "announcement" ? [...t.announcements].sort((x, y) => String(y.at ?? "").localeCompare(String(x.at ?? "")))[0] : undefined;
         data = { ...samples[msg](siteUrl()), ...base, ...(latest ? { text: String(latest.text ?? ""), pinned: !!latest.pinned } : {}) };
       } else {
-        const m = sampleMember(t, msg, c);
+        const m = sampleMember(t, msg, c, b.as);
         if (!m) throw badRequest("Add a player first: this email is written for one family.");
         // The next send, as if the message were on.
         const on = { ...c, messages: { ...c?.messages, [msg]: { ...c?.messages?.[msg], on: true } } } as TeamComms;
         const horizon = msg === "dues" ? 120 : msg === "packet" ? 60 : 14;
-        let next = occurrences(on, new Date(), horizon, t).find((o) => o.msg === msg);
+        const chosen = b.target && (msg === "packet" || msg === "availability" || msg === "dues") ? manualTargets(t, c, msg).find((x) => x.key === b.target) : undefined;
+        let next = chosen ? { msg, date: chosen.date, sendAt: new Date(), key: chosen.key, label: chosen.label, skipped: false, paused: false, target: chosen.target } : occurrences(on, new Date(), horizon, t).find((o) => o.msg === msg);
         // A packet goes out days before its tournament. Once that day has passed, preview the next
         // tournament's packet anyway, as of today, rather than saying nothing is coming up.
         if (!next && msg === "packet") {
@@ -187,8 +221,10 @@ export function commsRoutes(r: Router) {
           throw badRequest(msg === "packet" ? "There's no tournament coming up to make a packet for." : msg === "dues" ? "Set a dues amount and due date in team settings first." : "Nothing is coming up that takes an answer.");
         }
         sendDate = next?.date ?? localParts(new Date(), zoneOf(c)).date;
-        const [p] = await prepare({ ...t, members: [m] }, on, { msg, date: sendDate, target: next?.target }, [m]);
-        if (!p) throw badRequest(msg === "dues" ? "Every family has paid, so nobody would get a dues reminder." : "There's nobody this email would go to.");
+        const [p] = await prepare({ ...t, members: [m] }, on, { msg, date: sendDate, target: next?.target }, [m], {
+          ...(b.update && msg === "packet" ? { update: true } : {}), ...(b.updated ? { subjectPrefix: "Updated: " } : {})
+        });
+        if (!p) throw badRequest(msg === "dues" ? "Every family has paid, so nobody would get a dues reminder." : b.as === "staff" ? "Staff don't get this email as it's set up." : "There's nobody this email would go to.");
         data = { ...p.data, unsubscribeUrl: undefined, firstName: undefined };
         empty = p.empty;
         family = String(t.players.find((x) => x.pid === m.pid)?.first ?? "");
@@ -205,6 +241,58 @@ export function commsRoutes(r: Router) {
       return json(202, { to });
     });
   }
+
+  // ---------- Send now ----------
+
+  const plannedOf = (m: string): Planned => {
+    if (!(SCHEDULED as string[]).includes(m)) throw notFound("Only scheduled emails can be sent now.");
+    return m as Planned;
+  };
+
+  /** What can be sent now, and for one target: who it reaches, who's left out, who already has it. */
+  r.on("GET", "/teams/{teamId}/comms/{msg}/send-now", async ({ caller, params, event }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.require("settings");
+    const msg = plannedOf(params.msg!);
+    const [c, t] = await Promise.all([getComms(a.teamId), loadTeam(a.teamId, a.clubId)]);
+    const options = manualTargets(t, c, msg);
+    const want = new URLSearchParams(event.rawQueryString ?? "").get("target");
+    const target = options.find((o) => o.key === want) ?? options[0];
+    return json(200, {
+      targets: options.map((o) => ({ key: o.key, label: o.label })),
+      target: target?.key ?? null,
+      plan: target ? await plan(t, c, msg, target) : null,
+      paused: !!c?.pauseUntil && localParts(new Date(), zoneOf(c)).date <= c.pauseUntil
+    });
+  });
+
+  r.on("POST", "/teams/{teamId}/comms/{msg}/send-now", async ({ caller, params, body }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.require("settings");
+    await assertTeamWritable(a.teamId);
+    const msg = plannedOf(params.msg!);
+    const b = parseBody(sendNowSchema, body);
+    if (!(a.club.status === "active" && allows(a.club, "email"))) throw badRequest("Your club doesn't send team emails right now.");
+    const [c, t] = await Promise.all([getComms(a.teamId), loadTeam(a.teamId, a.clubId)]);
+    const options = manualTargets(t, c, msg);
+    const target = b.target ? options.find((o) => o.key === b.target) : options[0];
+    if (!target) throw badRequest(msg === "packet" ? "Pick a tournament that's coming up." : msg === "dues" ? "There's no due date to remind about." : "There's nothing coming up to send this for.");
+    const profile = await getItem(keys.profile(caller.sub));
+    const byName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || String(profile?.email ?? "An admin");
+    try {
+      const r = await sendNow(t, c, msg, target, { onlyNew: b.onlyNew, updated: b.updated, skipNext: b.skipNext, by: caller.sub, byName });
+      // Shows as skipped on the Upcoming tab (the planner won't send it either way: sendNow claimed it).
+      if ((b.skipNext || msg === "packet") && target.scheduledKey) {
+        const cur = (await getComms(a.teamId)) ?? {};
+        await putItem({ ...commsKey(a.teamId), type: "Comms", ...cur, skipped: [...new Set([...(cur.skipped ?? []), target.scheduledKey])].slice(-60), updatedAt: now(), updatedBy: caller.sub });
+      }
+      console.log(JSON.stringify({ msg: "send now", teamId: a.teamId, message: msg, target: target.key, by: caller.sub, queued: r.queued }));
+      return json(202, { ...r, skipped: b.skipNext && target.scheduledKey ? target.scheduledKey : null });
+    } catch (err) {
+      if (err instanceof TooSoon) throw badRequest("This was sent by hand in the past hour. Try again later.");
+      throw err;
+    }
+  });
 
   // ---------- each person's own settings ----------
 

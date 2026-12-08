@@ -70,13 +70,31 @@ export interface CommsMessage {
   config: {
     timing: { kind: 'weekly'; day: number; time: string } | { kind: 'before'; days: number; time: string; what: string } | { kind: 'event'; when: string };
     audience: { key: string; label: string; on: boolean }[]; rules: { key: string; label: string; on: boolean }[];
+    /** The parts of the email a team can include or leave out (weekly and packet). Fixed ones always show. */
+    sections?: { key: string; label: string; on: boolean; help: string; fixed?: boolean }[];
+    /** The packet's game-day sheet rows. */
+    fields?: { key: string; label: string; on: boolean }[];
   };
-  settings: { on: boolean; kind: string; day: number; time: string; days: number; audience: Record<string, boolean>; rules: Record<string, boolean> };
+  settings: {
+    on: boolean; kind: string; day: number; time: string; days: number; audience: Record<string, boolean>; rules: Record<string, boolean>;
+    sections?: Record<string, boolean>; fields?: Record<string, boolean>;
+    /** The coach's note for the next send only. */
+    note?: string;
+  };
   /** The feature it needs is off for this team (the team fund for dues emails). */
   featureOff?: string;
 }
 export interface UpcomingSend { key: string; msg: string; label: string; date: string; sendAt: string; skipped: boolean; paused: boolean; reach: number }
-export interface CommsPage { clubEmail?: boolean; timeZone: string; pauseUntil: string | null; messages: CommsMessage[]; upcoming: UpcomingSend[]; catalog: EmailTemplate[] }
+/** One line of "Recently sent": scheduled sends and ones an admin sent by hand. */
+export interface SentLog { at: string; msg: string; label: string; queued: number; manual: boolean; byName?: string }
+export interface CommsPage { clubEmail?: boolean; timeZone: string; pauseUntil: string | null; messages: CommsMessage[]; upcoming: UpcomingSend[]; recent?: SentLog[]; catalog: EmailTemplate[] }
+export interface SendNowPlan {
+  targets: { key: string; label: string }[];
+  target: string | null;
+  plan: { reach: number; already: number; sentBefore: boolean; leftOut: { off: string[]; noEmail: string[] }; scheduledAt: string | null; scheduledKey: string | null } | null;
+  paused: boolean;
+}
+export interface PreviewRequest { settings?: MessageSettings; as?: 'family' | 'staff'; target?: string; update?: boolean; updated?: boolean }
 export type HealthAttention =
   | { kind: 'bounced'; email: string; who: string; invite: boolean; bounces: number; since: string; suggest?: string; detail: string }
   | { kind: 'complained'; email: string; who: string; at: string }
@@ -88,7 +106,10 @@ export interface CommsHealth {
   families: number; familiesOpening: number; turnedOff: number; opensSince: string | null;
   attention: HealthAttention[]; messages: MessageHealth[]; count: number;
 }
-export interface MessageSettings { on?: boolean; day?: number; time?: string; days?: number; audience?: Record<string, boolean>; rules?: Record<string, boolean> }
+export interface MessageSettings {
+  on?: boolean; day?: number; time?: string; days?: number; audience?: Record<string, boolean>; rules?: Record<string, boolean>;
+  sections?: Record<string, boolean>; fields?: Record<string, boolean>; note?: string;
+}
 export interface MyNotifications { teamId: string; teamName: string; roles: string[]; off: string[]; options: { id: string; label: string; help: string; teamSends: boolean; schedule: string }[] }
 
 export interface EmailTemplate { id: string; channel: 'email' | 'text'; label: string; help: string; required: boolean; live: boolean }

@@ -13,8 +13,22 @@ export type Common = {
   schedule: string;
   /** The page that turns this email off without signing in. */
   unsubscribeUrl?: string;
+  /** Put before the subject: "Updated: " on a resend. */
+  subjectPrefix?: string;
 };
-export type WeeklyData = Common & { hideEmpty: boolean; content: WeeklyContent };
+export type WeeklyData = Common & {
+  hideEmpty: boolean; content: WeeklyContent;
+  /** The parts the team includes (CONFIG.weekly.sections); left out, the usual ones. */
+  sections?: Record<string, boolean>;
+  /** The coach's note at the top. */
+  note?: string; noteBy?: string;
+};
+/** Whether a part of an email is in it: as the team chose, else on unless it's one that starts off. */
+export const shows = (sections: Record<string, boolean> | undefined, key: string, startsOff: string[] = ["note", "results"]) =>
+  sections?.[key] ?? !startsOff.includes(key);
+/** The coach's note box. */
+export const noteBox = (note: string, by?: string) =>
+  box(`<div style="font-family:${FONT};font-size:14px;line-height:1.5"><strong>${by ? `From ${esc(by)}:` : "From the coaches:"}</strong> ${esc(note).replace(/\n/g, "<br>")}</div>`, "#EEF3FC", "#C9D7F2");
 export type StaffData = Common & { content: StaffContent };
 
 export const base = (u: string) => u.replace(/\/$/, "");
@@ -43,7 +57,10 @@ export function weekly(d: WeeklyData): Rendered {
   parts.push(h1(d.firstName ? `Your week, ${d.firstName}` : "Your week"));
   parts.push(p(`${esc(c.week)}${c.playerFirst ? ` for ${esc(c.playerFirst)}` : ""}.`, true));
 
-  if (c.needs.length) {
+  const on = (k: string) => shows(d.sections, k);
+  const note = on("note") ? (d.note ?? "").trim() : "";
+  if (note) parts.push(noteBox(note, d.noteBy));
+  if (on("needs") && c.needs.length) {
     parts.push(box(label("Needs your answer", "#7A4E04") + c.needs.map((n) =>
       `<div style="padding:4px 0"><strong>${esc(n.date)} · ${esc(n.title)}</strong>${n.time ? ` <span style="color:${MUTED}">${esc(n.time)}</span>` : ""}</div>`).join("") +
       `<div style="margin-top:8px"><a href="${esc(team)}/schedule" style="color:#15294D;font-weight:700">Answer In, Maybe or Out</a></div>`));
@@ -55,9 +72,16 @@ export function weekly(d: WeeklyData): Rendered {
   } else if (!d.hideEmpty) {
     parts.push(section("This week", p("Nothing on the schedule.", true)));
   }
-  if (c.meals.length) parts.push(section("Your sign-ups", c.meals.map((m) => p(`${esc(m.meal)}${m.event ? ` · ${esc(m.event)}` : ""}${m.date ? ` · ${esc(m.date)}` : ""}`)).join("")));
-  if (c.dues) parts.push(section("Money", p(`<strong>${esc(c.dues.amount)}</strong> in dues ${c.dues.late ? "was due" : "due"} <strong>${esc(c.dues.due)}</strong>. <a href="${esc(team)}/fund" style="color:#15294D">See the team fund</a>`)));
-  if (c.pinned.length) parts.push(section("Pinned", c.pinned.map((t) => p(esc(t).replace(/\n/g, "<br>"))).join("")));
+  if (on("next") && c.next) {
+    const n = c.next;
+    const bits = [n.arrive && `Arrive ${esc(n.arrive)}`, n.first && `first match ${esc(n.first)}`].filter(Boolean).join(", ");
+    parts.push(section("Next tournament", p(`<strong>${esc(n.title)}</strong>, ${esc(n.dates)}.${bits ? ` ${bits}.` : ""} <a href="${esc(team)}/tournaments/${encodeURIComponent(n.eid)}" style="color:#15294D">Game-day sheet</a>`)));
+  }
+  if (on("jobs") && c.jobs?.length) parts.push(box(label("Your jobs this week", "#7A4E04") + c.jobs.map((j) => `<div style="padding:2px 0">${esc(j)}</div>`).join("")));
+  if (on("signups") && c.meals.length) parts.push(section("Your sign-ups", c.meals.map((m) => p(`${esc(m.meal)}${m.event ? ` · ${esc(m.event)}` : ""}${m.date ? ` · ${esc(m.date)}` : ""}`)).join("")));
+  if (on("results") && c.results?.length) parts.push(section("Last weekend's results", c.results.map((r) => p(`${esc(r.title)}: <strong>${r.won}–${r.lost}</strong>. <a href="${esc(team)}/tournaments/${encodeURIComponent(r.eid)}/matches" style="color:#15294D">All scores</a>`)).join("")));
+  if (on("money") && c.dues) parts.push(section("Money", p(`<strong>${esc(c.dues.amount)}</strong> in dues ${c.dues.late ? "was due" : "due"} <strong>${esc(c.dues.due)}</strong>. <a href="${esc(team)}/fund" style="color:#15294D">See the team fund</a>`)));
+  if (on("pinned") && c.pinned.length) parts.push(section("Pinned", c.pinned.map((t) => p(esc(t).replace(/\n/g, "<br>"))).join("")));
   parts.push(button(team, "Open Teem Hub"));
 
   const html = frame({
@@ -69,11 +93,15 @@ export function weekly(d: WeeklyData): Rendered {
     d.firstName ? `Your week, ${d.firstName}` : "Your week",
     `${c.week}${c.playerFirst ? ` for ${c.playerFirst}` : ""}`,
     "",
-    ...(c.needs.length ? ["NEEDS YOUR ANSWER", ...c.needs.map((n) => `- ${n.date} · ${n.title}${n.time ? ` (${n.time})` : ""}`), `Answer at ${team}/schedule`, ""] : []),
+    ...(note ? [`${d.noteBy ? `FROM ${d.noteBy.toUpperCase()}` : "FROM THE COACHES"}: ${note}`, ""] : []),
+    ...(on("needs") && c.needs.length ? ["NEEDS YOUR ANSWER", ...c.needs.map((n) => `- ${n.date} · ${n.title}${n.time ? ` (${n.time})` : ""}`), `Answer at ${team}/schedule`, ""] : []),
     ...(c.items.length ? ["THIS WEEK", ...c.items.map((i) => `- ${i.date} · ${i.title}${i.time ? ` · ${i.time}` : ""}${i.location ? ` · ${i.location}` : ""}${i.cancelled ? " (CANCELLED)" : ""}${i.changed ? ` (CHANGED: ${i.changed})` : ""}`), ""] : []),
-    ...(c.meals.length ? ["YOUR SIGN-UPS", ...c.meals.map((m) => `- ${m.meal}${m.event ? ` · ${m.event}` : ""}`), ""] : []),
-    ...(c.dues ? [`MONEY: ${c.dues.amount} in dues ${c.dues.late ? "was due" : "due"} ${c.dues.due}`, ""] : []),
-    ...(c.pinned.length ? ["PINNED", ...c.pinned.map((t) => `- ${t}`), ""] : []),
+    ...(on("next") && c.next ? [`NEXT TOURNAMENT: ${c.next.title}, ${c.next.dates}${c.next.arrive ? `. Arrive ${c.next.arrive}` : ""}${c.next.first ? `, first match ${c.next.first}` : ""}`, ""] : []),
+    ...(on("jobs") && c.jobs?.length ? ["YOUR JOBS THIS WEEK", ...c.jobs.map((j) => `- ${j}`), ""] : []),
+    ...(on("signups") && c.meals.length ? ["YOUR SIGN-UPS", ...c.meals.map((m) => `- ${m.meal}${m.event ? ` · ${m.event}` : ""}`), ""] : []),
+    ...(on("results") && c.results?.length ? ["LAST WEEKEND'S RESULTS", ...c.results.map((r) => `- ${r.title}: ${r.won}-${r.lost}`), ""] : []),
+    ...(on("money") && c.dues ? [`MONEY: ${c.dues.amount} in dues ${c.dues.late ? "was due" : "due"} ${c.dues.due}`, ""] : []),
+    ...(on("pinned") && c.pinned.length ? ["PINNED", ...c.pinned.map((t) => `- ${t}`), ""] : []),
     `Open Teem Hub: ${team}`,
     "",
     `Notification settings: ${base(d.siteUrl)}/account`,

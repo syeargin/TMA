@@ -185,7 +185,9 @@ function mfaReset(d: MfaResetData): Rendered {
 const RENDER: { [K in LiveMessage]: (d: MailData[K]) => Rendered } = { invite, clubInvite, accountDeleted, mfaReset, weekly, staffDigest, packet, availability, dues, payment, announcement, change, feedAlert, teamQuestion, feedbackNew, feedbackReply, inquiryReceived };
 
 export function render<K extends LiveMessage>(msg: K, data: MailData[K]): Rendered {
-  return RENDER[msg](data);
+  const r = RENDER[msg](data);
+  const prefix = (data as { subjectPrefix?: string }).subjectPrefix;
+  return prefix ? { ...r, subject: `${prefix}${r.subject}` } : r;
 }
 
 export const isLiveMessage = (m: string): m is LiveMessage => m in RENDER;
