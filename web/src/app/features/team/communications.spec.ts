@@ -169,6 +169,9 @@ describe('Communications: what’s included and Send now', () => {
     await settle();
     const el = f.nativeElement as HTMLElement;
     const card = [...el.querySelectorAll<HTMLElement>('section.comms-msg')].find((c) => c.textContent!.includes('Tournament packet'))!;
+    // Both controls show before the preview is opened.
+    expect(card.querySelector('#packet-preview-target')).not.toBeNull();
+    expect(card.querySelector('.comms-as')!.textContent).toContain('A coach');
     [...card.querySelectorAll<HTMLButtonElement>('.comms-actions .link-btn')].find((b) => b.textContent!.trim() === 'Preview')!.click();
     await settle(); await settle();
     expect(previews[0]).toMatchObject({ target: 'packet:a', as: 'family' });
