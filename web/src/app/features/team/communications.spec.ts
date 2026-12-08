@@ -114,7 +114,7 @@ describe('Communications: what’s included and Send now', () => {
     await settle();
     expect(previews[0]).toMatchObject({ as: 'family', settings: { sections: { note: true, results: true }, note: 'Bring a jacket!' } });
     expect(el.textContent).toContain('with your unsaved changes');
-    [...el.querySelectorAll<HTMLButtonElement>('.comms-as .chip')].find((b) => b.textContent!.includes('As staff'))!.click();
+    [...el.querySelectorAll<HTMLButtonElement>('.comms-as .chip')].find((b) => b.textContent!.includes('A coach'))!.click();
     await new Promise((r) => setTimeout(r, 450));
     await settle();
     expect(previews.at(-1)).toMatchObject({ as: 'staff' });
@@ -152,5 +152,34 @@ describe('Communications: what’s included and Send now', () => {
     [...el.querySelectorAll<HTMLButtonElement>('nav .chip')].find((b) => b.textContent!.includes('Upcoming'))!.click();
     await settle();
     expect(el.textContent!.replace(/\s+/g, ' ')).toContain('3 emails · sent by Sam Owner');
+  });
+
+  it('previews the packet for a picked tournament, as a family or a coach, even when staff don’t get it', async () => {
+    const packet = {
+      ...weekly, id: 'packet', label: 'Tournament packet', config: { ...weekly.config, sections: [], audience: [{ key: 'parent', label: 'Families', on: true }, { key: 'staff', label: 'Staff', on: false }] },
+      settings: { ...weekly.settings, audience: { parent: true, staff: false }, sections: {} }
+    };
+    const previews: any[] = [];
+    page.messages = [weekly, packet];
+    const f = setUp({
+      sendNowPlan: () => Promise.resolve({ targets: [{ key: 'packet:a', label: 'Tournament packet: Winter Classic' }, { key: 'packet:b', label: 'Tournament packet: MLK Classic' }], target: 'packet:a', plan: null, paused: false }),
+      previewComms: (_t: string, _m: string, req: any) => { previews.push(req); return Promise.resolve({ subject: 'Packet', html: '<p>hi</p>', text: '', empty: false, sendDate: '', family: 'Maya' }); }
+    });
+    page.messages = [weekly];
+    await settle();
+    const el = f.nativeElement as HTMLElement;
+    const card = [...el.querySelectorAll<HTMLElement>('section.comms-msg')].find((c) => c.textContent!.includes('Tournament packet'))!;
+    [...card.querySelectorAll<HTMLButtonElement>('.comms-actions .link-btn')].find((b) => b.textContent!.trim() === 'Preview')!.click();
+    await settle(); await settle();
+    expect(previews[0]).toMatchObject({ target: 'packet:a', as: 'family' });
+    const sel = card.querySelector<HTMLSelectElement>('#packet-preview-target')!;
+    expect([...sel.options].map((o) => o.textContent!.trim())).toEqual(['Winter Classic', 'MLK Classic']);
+    sel.value = 'packet:b';
+    sel.dispatchEvent(new Event('change'));
+    [...card.querySelectorAll<HTMLButtonElement>('.comms-as .chip')].find((b) => b.textContent!.includes('A coach'))!.click();
+    await new Promise((r) => setTimeout(r, 450));
+    await settle();
+    expect(previews.at(-1)).toMatchObject({ target: 'packet:b', as: 'staff' });
+    expect(card.textContent).toContain('The MLK Classic packet as a coach would get it (staff aren’t getting it');
   });
 });

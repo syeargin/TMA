@@ -46,6 +46,9 @@ export class Communications extends Page {
   private readonly previewMsg = computed(() => this.preview()?.msg);
   /** Who the preview is shown as: a family, or a staff member. */
   readonly previewAs = signal<'family' | 'staff'>('family');
+  /** The upcoming tournaments the packet preview can be shown for, and the one picked. */
+  readonly previewTargets = signal<{ key: string; label: string }[]>([]);
+  readonly previewTarget = signal('');
   /** The Send now panel, open under one message. */
   readonly sending = signal<{
     msg: string; plan: SendNowPlan | null; target: string; onlyNew: boolean; updated: boolean; skipNext: boolean; loading: boolean;
@@ -87,6 +90,7 @@ export class Communications extends Page {
       const open = this.previewMsg();
       const d = open ? this.drafts()[open] : undefined;
       this.previewAs();
+      this.previewTarget();
       if (!open || !d) return;
       untracked(() => {
         clearTimeout(this.previewTimer);
@@ -144,6 +148,10 @@ export class Communications extends Page {
   setNote(id: string, v: string) { this.change(id, (d) => (d.note = v.slice(0, 1000))); }
   /** Staff can be shown the preview when the message goes to them. */
   staffGetIt(m: CommsMessage) { return m.id !== 'staffDigest' && !!this.draft(m.id)?.audience['staff']; }
+  /** The weekly email and the packet can be previewed as a family or as a coach. */
+  canViewAs(m: CommsMessage) { return m.id === 'weekly' || m.id === 'packet'; }
+  /** "Winter Classic" from "Tournament packet: Winter Classic". */
+  targetName(label: string) { return label.replace(/^[^:]+: /, ''); }
   setZone(v: string) { this.timeZone.set(v); this.dirty.set(true); }
   setPause(v: string) { this.pauseUntil.set(v); this.dirty.set(true); }
   /** Times the catalog offers, plus a saved one that isn't on the half hour. */
@@ -183,8 +191,18 @@ export class Communications extends Page {
 
   async showPreview(m: CommsMessage) {
     if (this.preview()?.msg === m.id) { this.preview.set(null); this.wanted = ''; return; }
-    if (!this.staffGetIt(m)) this.previewAs.set('family');
     this.wanted = m.id;
+    this.previewTargets.set([]);
+    this.previewTarget.set('');
+    if (m.id === 'packet') {
+      // Which tournament to show it for: the next one unless another is picked.
+      try {
+        const plan = await this.api.sendNowPlan(this.store.teamId(), m.id);
+        if (this.wanted !== m.id) return;
+        this.previewTargets.set(plan.targets);
+        this.previewTarget.set(plan.target ?? '');
+      } catch { /* the preview below says what's wrong */ }
+    }
     await this.loadPreview(m.id);
   }
 
@@ -193,8 +211,9 @@ export class Communications extends Page {
     const m = this.page()?.messages.find((x) => x.id === id);
     if (!m) return;
     this.error.set('');
-    const as = this.staffGetIt(m) ? this.previewAs() : 'family';
-    const req = { settings: this.body(this.draft(m.id)), as };
+    const as = this.canViewAs(m) ? this.previewAs() : 'family';
+    const target = m.id === 'packet' ? this.previewTarget() : '';
+    const req = { settings: this.body(this.draft(m.id)), as, ...(target ? { target } : {}) };
     const key = JSON.stringify([id, req]);
     if (key === this.shown && this.preview()?.msg === id) return;
     try {
@@ -202,9 +221,10 @@ export class Communications extends Page {
       this.shown = key;
       const who = m.id === 'staffDigest' ? 'as a staff member with every included role would get it'
         : m.id === 'payment' || m.id === 'announcement' || m.id === 'change' || m.id === 'feedAlert' ? 'with made-up details, in your team’s name'
-        : as === 'staff' ? 'as a coach would get it' : `as ${r.family || 'the first'}'s family would get it`;
+        : as === 'staff' ? `as a coach would get it${this.staffGetIt(m) ? '' : ' (staff aren’t getting it as it’s set up now)'}` : `as ${r.family || 'the first'}'s family would get it`;
       const emptyNote = m.id === 'availability' ? ` ${r.family || 'This family'} has already answered, so they wouldn’t get one.` : ' Nothing is scheduled that week, so with "Skip the week" on it wouldn’t be sent.';
-      const note = `The next ${m.label.toLowerCase()} ${who}${this.dirty() ? ', with your unsaved changes' : ''}.${r.empty ? emptyNote : ''}`;
+      const what = target ? `The ${this.targetName(this.previewTargets().find((x) => x.key === target)?.label ?? '')} packet` : `The next ${m.label.toLowerCase()}`;
+      const note = `${what} ${who}${this.dirty() ? ', with your unsaved changes' : ''}.${r.empty ? emptyNote : ''}`;
       // A newer request may have moved the preview to another message meanwhile.
       if (this.wanted !== m.id) return;
       this.preview.set({ msg: m.id, html: this.sanitizer.bypassSecurityTrustHtml(r.html), subject: r.subject, note });
@@ -213,7 +233,10 @@ export class Communications extends Page {
 
   test(m: CommsMessage) {
     return this.run(async () => {
-      const r = await this.api.testComms(this.store.teamId(), m.id, { settings: this.body(this.draft(m.id)), as: this.staffGetIt(m) ? this.previewAs() : 'family' });
+      const r = await this.api.testComms(this.store.teamId(), m.id, {
+        settings: this.body(this.draft(m.id)), as: this.canViewAs(m) ? this.previewAs() : 'family',
+        ...(m.id === 'packet' && this.preview()?.msg === 'packet' && this.previewTarget() ? { target: this.previewTarget() } : {})
+      });
       this.notice.set(`Sent this week’s ${m.label.toLowerCase()} to ${r.to}, as one person on the team would get it.`);
     });
   }
