@@ -19,10 +19,10 @@ const view = (topic: string, role = "parent", via = "browse") => anon("POST", "/
 const month = new Date().toISOString().slice(0, 7);
 
 describe("help guide content", () => {
-  it("has 23 topics with unique ids, steps and working links between them", () => {
-    expect(HELP_TOPICS).toHaveLength(23);
+  it("has 34 topics with unique ids, steps and working links between them", () => {
+    expect(HELP_TOPICS).toHaveLength(34);
     const ids = new Set(HELP_TOPICS.map((t) => t.id));
-    expect(ids.size).toBe(23);
+    expect(ids.size).toBe(34);
     for (const t of HELP_TOPICS) {
       expect(t.id).toMatch(/^[a-z][a-z-]+$/);
       expect(t.steps.length).toBeGreaterThanOrEqual(2);
@@ -32,7 +32,7 @@ describe("help guide content", () => {
       for (const s of [...t.steps, ...(t.tips ?? [])]) expect(s.split("**").length % 2, s).toBe(1);
     }
     for (const list of Object.values(STARTER_PICKS)) for (const id of list) expect(ids.has(id)).toBe(true);
-    expect(HELP_TOPICS.filter((t) => t.role === "parent")).toHaveLength(11);
+    expect(HELP_TOPICS.filter((t) => t.role === "parent")).toHaveLength(13);
   });
 
   it("maps team roles to the guide's three groups", () => {
@@ -56,6 +56,19 @@ describe("help search", () => {
     expect(first("unsubscribe")).toBe("change-emails");
     expect(first("line judge")).toBe("ref-jobs");
     expect(first("who hasn't answered")).toBe("see-answers");
+  });
+  it("finds the newer topics", () => {
+    expect(first("grandparents")).toBe("share-tournament");
+    expect(first("group chat")).toBe("share-ref-jobs");
+    expect(first("work match")).toBe("work-matches");
+    expect(first("am wave")).toBe("day-plans");
+    expect(first("room block")).toBe("travel-setup");
+    expect(first("attendance report")).toBe("attendance-reports");
+    expect(first("calendar feed")).toBe("calendar-feed");
+    expect(first("authenticator")).toBe("two-step-sign-in");
+    expect(first("post later")).toBe("schedule-announcement");
+    expect(first("send now")).toBe("email-sections-send-now");
+    expect(first("tournament email")).toBe("tournament-packet");
   });
   it("needs every word to match, and ignores filler words", () => {
     expect(searchHelp("hotel zebra", HELP_TOPICS)).toEqual([]);
@@ -118,7 +131,7 @@ describe("help counts", () => {
     const r = await call("GET", "/admin/help", "u-owner", undefined, "owner@example.com");
     expect(r.status).toBe(200);
     expect(r.body.topics[0]).toMatchObject({ id: "answer-availability", views: 2, thisMonth: 2, byRole: { parent: 1, staff: 1, admin: 0, none: 0 } });
-    expect(r.body.topics).toHaveLength(23);
+    expect(r.body.topics).toHaveLength(34);
     expect(r.body).toMatchObject({ searches: 2, misses: 1, via: { browse: 1, search: 1, popular: 0 }, months: 3 });
   });
 });

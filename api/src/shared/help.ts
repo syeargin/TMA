@@ -148,6 +148,24 @@ export const HELP_TOPICS: HelpTopic[] = [
     places: ["tournaments", "tournament"], related: ["travel-plans", "meal-signup", "add-to-calendar"]
   },
   {
+    id: "tournament-packet", role: "parent", title: "What's in the tournament packet email",
+    summary: "The email before each tournament with the game-day sheet, your matches, your player's ref jobs and what to bring.",
+    keywords: ["packet", "tournament email", "game-day", "arrive", "first match", "ref jobs", "jobs", "bring", "hotel", "update", "matches and jobs are in", "why did I get"],
+    steps: [
+      "Before each tournament the team emails a **Tournament packet**: dates and where, with a map link.",
+      "The **Game-day sheet** part has arrival time, first match, where to meet, what to wear, waves, parking, admission and the team code, whichever the coaches filled in.",
+      "**Your matches** lists the team's matches by day, including the matches the team works (refs). **Your jobs** lists your player's ref jobs, the ball cart or the volleyballs.",
+      "On a travel weekend it also shows the team hotel, and reminds you if your travel plans aren't in yet.",
+      "If the coaches enter matches or ref jobs after the packet went out, you get one short **your matches and jobs are in** email once they're done."
+    ],
+    tips: [
+      "Matches are as the coaches entered them; the posted sheet at the venue wins on the day.",
+      "An email that starts with **Updated:** was sent again by a coach because something changed."
+    ],
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament", "email"], related: ["game-day-sheet", "change-emails", "ref-jobs"]
+  },
+  {
     id: "travel-plans", role: "parent", title: "Add travel plans for a tournament",
     summary: "Say how you're getting there and where you're staying, so the coordinator knows who's covered.",
     keywords: ["travel", "hotel", "lodging", "room", "stay", "drive", "driving", "flight", "carpool", "trip", "overnight"],
@@ -241,6 +259,25 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { label: "Open your account", path: "/account" },
     places: ["account"], related: ["change-emails", "text-families"]
   },
+  {
+    id: "two-step-sign-in", role: "parent", title: "Turn on two-step sign-in",
+    summary: "Sign in with your password and a code from an app on your phone, so a stolen password isn't enough.",
+    keywords: ["two-step", "2fa", "two factor", "mfa", "authenticator", "security", "code", "google authenticator", "authy", "new phone", "lost phone", "secure"],
+    steps: [
+      "Open **Account** and tap **Two-step sign-in settings**.",
+      "Install any authenticator app on your phone first: Google Authenticator, Microsoft Authenticator, 1Password or Authy. Text messages aren't used.",
+      "Tap **Set it up**. In the app, add an account and scan the code Teem Hub shows. Can't scan? Choose \"enter a setup key\" and type the key shown. On the same phone, tap **On this phone? Open it in your app**.",
+      "Enter the 6-digit code the app shows. You're signed out everywhere, then sign in again with your password and a code.",
+      "New phone? Tap **Use a new phone** and set it up again; the old phone's codes stop working once the new one is confirmed."
+    ],
+    tips: [
+      "It's optional for families, coaches and coordinators. Club admins need it: their club tools stay locked until it's on.",
+      "Lost your phone and can't sign in? Use **Ask a question** on the Help page and we'll help you get back in."
+    ],
+    shot: { file: "two-step-sign-in.webp", alt: "Two-step sign-in with Set it up" },
+    go: { label: "Open two-step sign-in", path: "/security" },
+    places: ["account"], related: ["change-emails", "ask-or-report"]
+  },
 
   // ——— Coaches and coordinators ———
   {
@@ -278,6 +315,42 @@ export const HELP_TOPICS: HelpTopic[] = [
     places: ["schedule"], related: ["add-practice", "post-announcement"]
   },
   {
+    id: "day-plans", role: "staff", title: "Plan a tournament day: wave, meals and the agenda",
+    summary: "Set each day's wave, and the day fills in: meal jobs, arrival and a timed agenda families can follow.",
+    keywords: ["day plan", "wave", "am wave", "pm wave", "agenda", "timeline", "schedule for the day", "meals", "lunch", "dinner", "team dinner", "coordinator", "budget", "headcount", "add to the day"],
+    steps: [
+      "Set the team's usual plans once: on **Team info**, tap **Tournament day plans** for meal budgets, the usual delivery service, order deadlines and the default meals for AM and PM waves.",
+      "On a tournament, open **Day plan**. When the wave is posted, tap **AM** or **PM** for that day. Until then it says **Not posted** and shows what each wave would mean.",
+      "Setting the wave fills in the day from your defaults: meal jobs open for families, and the agenda gets its times. Changing the wave later shows what switches and what's kept before you tap **Change it**.",
+      "Tap **Add to the day** for anything with a time (team photo, warm-up, film session), or **Add meal** for an extra meal.",
+      "Travel tournament? The first day can be an arrival day, or tap **No arrival day: we travel that morning**."
+    ],
+    tips: [
+      "Families see the day's agenda and meal jobs on the tournament's **Day plan**.",
+      "Headcount counts players who answered In plus the coaches; whoever orders can change it."
+    ],
+    feature: "meals",
+    shot: { file: "day-plans.webp", alt: "A tournament's Day plan with the arrival day, timed items and meals" },
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament:meals", "info"], related: ["meal-signup", "travel-setup", "game-day-sheet"]
+  },
+  {
+    id: "travel-setup", role: "staff", title: "Set up a travel tournament",
+    summary: "Add the team hotel and booking code, and see which families have their travel plans in.",
+    keywords: ["travel", "hotel", "team hotel", "room block", "booking code", "book by", "lodging", "carpool", "flights", "who's driving", "travel plans", "overnight"],
+    steps: [
+      "Mark the tournament **Travel** when you add or edit it on the schedule.",
+      "Open the tournament, then **Travel**. Next to **Team hotel**, tap **Edit** and add the hotel, address, booking link, group or reservation code and **Book by** date.",
+      "**Plans in** shows each family's plans: how they're getting there, hotel, arriving and leaving. Staff who manage the roster can **Edit** a family's plans for them.",
+      "The tournament packet email shows the hotel and reminds families whose plans aren't in."
+    ],
+    tips: ["Families add their own plans; see **Add travel plans for a tournament**."],
+    feature: "travel",
+    shot: { file: "travel-setup.webp", alt: "The Travel tab with the team hotel and Plans in" },
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament:travel", "tournament"], related: ["travel-plans", "day-plans", "tournament-packet"]
+  },
+  {
     id: "take-attendance", role: "staff", title: "Take practice attendance",
     summary: "Mark who came to practice. It starts from families' answers, so most of it is filled in already.",
     keywords: ["attendance", "roll", "roll call", "present", "absent", "late", "excused", "check in", "who came"],
@@ -291,6 +364,22 @@ export const HELP_TOPICS: HelpTopic[] = [
     shot: { file: "take-attendance.webp", alt: "The attendance sheet with Present, Late and Excused for each player" },
     go: { label: "Open the schedule", path: "schedule" },
     feature: "attendance", places: ["schedule", "roster"], related: ["see-answers", "add-practice"]
+  },
+  {
+    id: "attendance-reports", role: "staff", title: "Share or export attendance reports",
+    summary: "Send the club a PDF report or a picture of practice attendance, or export it to Excel.",
+    keywords: ["attendance report", "report", "pdf", "excel", "spreadsheet", "export", "xlsx", "share attendance", "club", "percentage", "download"],
+    steps: [
+      "Open **Roster**, then **Attendance**. Pick **This season** or **Last 30 days**.",
+      "Tap **Share report**, then pick the **Format**: **PDF report**, **Picture** or **Excel spreadsheet**.",
+      "Under **Include**, tick **Each player's dates** for every practice, and **Coaches' notes** only if the club needs them.",
+      "Tap **Share…** to send it by Mail, Messages or AirDrop, or **Download** to save it. **Export to Excel** downloads the spreadsheet directly."
+    ],
+    tips: ["Coaches' notes (like \"Arrived 6:20\") are off unless you tick them."],
+    feature: "attendance",
+    shot: { file: "attendance-reports.webp", alt: "Share attendance with the club: PDF report, picture or Excel" },
+    go: { label: "Open attendance", path: "roster/attendance" },
+    places: ["roster"], related: ["take-attendance", "see-answers"]
   },
   {
     id: "see-answers", role: "staff", title: "See who hasn't answered, and answer for a family",
@@ -323,6 +412,22 @@ export const HELP_TOPICS: HelpTopic[] = [
     places: ["home"], related: ["communications", "change-series"]
   },
   {
+    id: "schedule-announcement", role: "staff", title: "Schedule an announcement for later",
+    summary: "Write an announcement now and have it go up at a set time, and take it down on its own later.",
+    keywords: ["schedule", "scheduled", "later", "post later", "timed", "announcement", "take down", "expire", "remove", "past posts", "post now"],
+    steps: [
+      "On **Home**, start an announcement as usual.",
+      "Under **When it goes up**, tap **Schedule**, then pick the **Date** and **Time** (in the team's time zone).",
+      "To have it come down on its own, tick **Take it down after a date** and set **Take down on** and **At**. It moves to Past posts, where staff can put it back up.",
+      "Tick **Also email the team when it goes up** to email it at that moment too.",
+      "Until then it's under **Scheduled** on Home, where only staff see it. Tap **Edit** to change it, or **Post now** to put it up early."
+    ],
+    tips: ["Nothing is deleted when a post comes down."],
+    shot: { file: "schedule-announcement.webp", alt: "Post an announcement with Schedule picked, a date and a time" },
+    go: { label: "Open Home", path: "" },
+    places: ["home"], related: ["post-announcement", "text-families"]
+  },
+  {
     id: "text-families", role: "staff", title: "Text families about a change or urgent news",
     summary: "Text everyone with text alerts on when a date is cancelled or changed, or when news can't wait.",
     keywords: ["text", "texts", "sms", "text families", "urgent", "cancelled", "moved", "changed", "gym closed", "weather", "short notice"],
@@ -344,21 +449,74 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "ref-jobs", role: "staff", title: "Assign ref jobs",
     summary: "Fill each family's work duties at a tournament, by rotation or by hand.",
-    keywords: ["ref", "refs", "referee", "work", "duty", "duties", "line judge", "scorebook", "scorekeeper", "rotation", "jobs", "assign", "share", "group chat", "friends", "grandparents", "link"],
+    keywords: ["ref", "refs", "referee", "work", "duty", "duties", "line judge", "scorebook", "scorekeeper", "rotation", "jobs", "assign"],
     steps: [
       "Open the **Tournaments** tab, tap the tournament, then **Ref jobs**.",
       "Tap **Fill by rotation** to share the jobs (book, score, lines and so on) out across each group.",
       "Change any job by hand in the list.",
       "Two groups working courts separately? Tap **Edit A/B groups** and put each player in A or B.",
-      "To send a group its jobs, tap **Share…** at the top of the tournament, pick the group, then share the picture, copy the text, or copy the link. Everyone in the group sees the whole group's jobs, by player or by match."
+      "To send a group its jobs for the group chat, tap **Share…** at the top of the tournament (see **Send a ref group its jobs**)."
     ],
     tips: [
-      "Families see their own jobs in the tournament packet email before the tournament.",
-      "**Share…** also makes a page for friends and family: dates, where, the match schedule and scores, with no sign-in. First names only; turn a link off or replace it any time."
+      "Families see their own jobs in the tournament packet email before the tournament."
     ],
     shot: { file: "ref-jobs.webp", alt: "A tournament's ref jobs with Fill by rotation" },
     go: { label: "Open tournaments", path: "tournaments" },
-    feature: "refjobs", places: ["tournament:ref", "tournament"], related: ["game-day-sheet", "communications"]
+    feature: "refjobs", places: ["tournament:ref", "tournament"], related: ["work-matches", "share-ref-jobs", "game-day-sheet"]
+  },
+  {
+    id: "work-matches", role: "staff", title: "Add the matches the team works",
+    summary: "Put the matches your team refs on the Matches tab, so families know when the girls are on the court and the right ref group is ready.",
+    keywords: ["work", "work match", "we work", "ref", "refs", "officiate", "duty", "court duty", "group a", "group b", "reffing", "pool sheet"],
+    steps: [
+      "Open the tournament, then **Matches**. Tap **Add matches** and pick **We work (ref)**, or tap **Fill from the pool**: it adds the matches you play and the ones you work from the pool format.",
+      "Typing in the table? Tap **Edit** and type \"Team v Team\" as the opponent: the row becomes a match we work.",
+      "Each match we work goes to a ref group. **Who works it** picks **Group A**, **Group B** or leaves it on **auto**, which keeps the work even. **Work this tournament** shows each group's count.",
+      "Jobs for each set are filled by rotation. Change them on **Ref jobs**.",
+      "Families see these matches on the game-day sheet and in the tournament packet, marked **We work**."
+    ],
+    tips: ["Matches the team works also show on the friends and family page, unless you hide them when sharing."],
+    feature: "matches",
+    shot: { file: "work-matches.webp", alt: "The Matches tab with Fill from the pool, Next round and Add matches" },
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament:matches", "tournament:ref"], related: ["ref-jobs", "enter-scores", "share-ref-jobs"]
+  },
+  {
+    id: "share-tournament", role: "staff", title: "Share a tournament with friends and family",
+    summary: "A page anyone can open, with no sign-in, showing dates, where, the match schedule and scores.",
+    keywords: ["share", "friends", "family", "grandparents", "fans", "link", "public", "follow", "spectators", "schedule", "watch", "turn off link"],
+    steps: [
+      "Open the tournament and tap **Share…** at the top.",
+      "Under **Friends and family page**, tap **Make the link**.",
+      "Choose what's on it: dates, where and the match schedule are always there. **Scores and the record** and **Matches the team works (reffing)** are on; **Roster: first names and numbers** is off.",
+      "Send it with **Share…**, **Copy link**, **Text it** or **Email it**. **Open the page** shows what people will see.",
+      "The page updates as you enter matches and scores. It works until 3 days after the tournament, then shows only how it went."
+    ],
+    tips: [
+      "First names only, nothing about families, and hidden from search engines.",
+      "Shared by mistake? **Turn the link off**, or **Make a new link** so the old one stops working."
+    ],
+    shot: { file: "share-tournament.webp", alt: "The Friends and family page part of Share, with the link and what's on it" },
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament", "tournament:matches"], related: ["share-ref-jobs", "follow-results", "work-matches"]
+  },
+  {
+    id: "share-ref-jobs", role: "staff", title: "Send a ref group its jobs",
+    summary: "Share each group's ref jobs with the players as a picture, text or link, made for the team group chat.",
+    keywords: ["share ref jobs", "group chat", "ref group", "group a", "group b", "picture", "text", "jobs", "players", "who does what", "send jobs"],
+    steps: [
+      "Open the tournament and tap **Share…** at the top.",
+      "Under **Ref jobs for the players**, pick **Group A**, **Group B** or **Whole team**. Everyone in a group sees the whole group's jobs.",
+      "Tap **Share picture and text…** to send it to the group chat, or **Copy as text**, **Download picture** or **Copy link**.",
+      "The link has two views: **By player**, so each player finds her name, and **By match**, the way refs read it on the court."
+    ],
+    tips: [
+      "Changed jobs after sharing? The link updates by itself; the panel says when the picture or text you sent is out of date.",
+      "Players with no job in that group show as Off."
+    ],
+    feature: "refjobs",
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament:ref", "tournament"], related: ["ref-jobs", "work-matches", "share-tournament"]
   },
   {
     id: "enter-scores", role: "staff", title: "Enter match scores, and choose a scorekeeper",
@@ -405,7 +563,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       "Under **Features**, untick what your team doesn't use. It disappears for everyone, and changes save right away.",
       "Tick it again to bring it back. Everything is still there."
     ],
-    tips: ["A feature that says “Not included for your club” can only be turned on by a site owner."],
+    tips: [
+      "A feature that says “Not included for your club” can only be turned on by a site owner.",
+      "Smaller features: **Uniform order** (on Roster) collects each player's sizes; **Coordinator tasks** (on Team info) is the coordinator's to-do list; **Team handbook** shows the kickoff-meeting sections and players' jobs on Team info."
+    ],
     shot: { file: "team-features.webp", alt: "Team settings with the Features checkboxes" },
     go: { label: "Open Team info", path: "info" },
     places: ["info"], related: ["communications", "invite-families"]
@@ -430,6 +591,45 @@ export const HELP_TOPICS: HelpTopic[] = [
     shot: { file: "communications.webp", alt: "The Communications page with each email's switch and schedule" },
     go: { label: "Open Communications", path: "communications" },
     places: ["communications", "info"], related: ["change-emails", "post-announcement"]
+  },
+  {
+    id: "email-sections-send-now", role: "admin", title: "Choose what's in an email, preview it, and send it now",
+    summary: "Pick the parts of the weekly email and the tournament packet, add a coach's note, preview it, and send any scheduled email right away.",
+    keywords: ["sections", "what's included", "note", "coach's note", "preview", "send now", "resend", "send again", "updated", "recently sent", "weekly email", "packet", "skip"],
+    steps: [
+      "Open **Communications** and find the email: **Weekly at-a-glance** or **Tournament packet**.",
+      "Under **What's included**, untick the parts you don't want. For the packet, tap the game-day sheet rows to include or leave out.",
+      "Tick **Coach's note** and write a few lines. It goes at the top of the next one only, then clears.",
+      "Pick **Preview as** **A family** or **A coach** (and the **Tournament** for a packet) to see it with your changes before you save.",
+      "Tap **Send now…** to send it right away to everyone it would go to, each with their own details. It shows who's left out and who already has it; choose **Only people who haven't had it**, **Mark it as updated** or **Skip the scheduled one**."
+    ],
+    tips: [
+      "A message can be sent by hand once an hour. It goes even while emails are paused.",
+      "**Recently sent** on the Upcoming tab lists what went out, scheduled or by hand, and who sent it."
+    ],
+    shot: { file: "email-sections-send-now.webp", alt: "The weekly email's settings with What's included, Preview as and Send now" },
+    go: { label: "Open Communications", path: "communications" },
+    places: ["communications"], related: ["communications", "tournament-packet", "post-announcement"]
+  },
+  {
+    id: "calendar-feed", role: "admin", title: "Keep the schedule in sync with the club's calendar",
+    summary: "Paste the club's calendar link once, and practices and events stay in step with it.",
+    keywords: ["calendar feed", "ics", "sync", "sprocket", "club calendar", "import", "rules", "filter", "practices", "paused", "disconnect", "connect"],
+    steps: [
+      "Open **Team info** and tap **Calendar feed**.",
+      "Paste the club's **Calendar link (.ics)** and tap **Check feed and edit rules**.",
+      "Under **What we found**, pick **Which events are the team's**, adjust the **Rules** and check **How they'll look**. Tap **Put it on the schedule**, from today or for **The whole season**.",
+      "**Recent syncs** shows what changed. Anything that looks off is under **Needs your review**.",
+      "If the club renames the team and the rules stop matching, syncing pauses and Team info says so: tap **Check feed and fix the rules**."
+    ],
+    tips: [
+      "Turning the **Calendar feed sync** feature off pauses syncing; imported events stay.",
+      "**Disconnect** stops syncing for good. Events already on the schedule stay."
+    ],
+    feature: "calfeed",
+    shot: { file: "calendar-feed.webp", alt: "The Calendar feed sheet asking for the club's calendar link" },
+    go: { label: "Open Team info", path: "info" },
+    places: ["info", "schedule"], related: ["add-practice", "change-series", "team-features"]
   },
   {
     id: "confirm-payment", role: "admin", title: "Confirm a payment and see dues by family",

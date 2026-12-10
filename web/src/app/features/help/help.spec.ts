@@ -47,7 +47,7 @@ describe('help guide', () => {
     expect(text(el.querySelector('.help-most .card-h') as HTMLElement)).toContain('by parents');
     const most = [...el.querySelectorAll('.help-most li b')].map((b) => b.textContent);
     expect(most).toEqual(STARTER_PICKS.parent.map((id) => topicById(id)!.title));
-    expect(el.querySelectorAll('section.card:not(.help-most) li')).toHaveLength(11);
+    expect(el.querySelectorAll('section.card:not(.help-most) li')).toHaveLength(13);
 
     (el.querySelector('.chips button') as HTMLButtonElement).click(); // Everyone
     f.detectChanges();
@@ -146,7 +146,7 @@ describe('help on a team page', () => {
     expect(mount('/teams/t13/schedule', ['parent'])).toEqual([
       'Answer In, Maybe or Out', 'Add the schedule to your phone\'s calendar',
       'Add a practice or a repeating series', 'Cancel or change one date of a series', 'Take practice attendance', 'See who hasn\'t answered, and answer for a family',
-      'Text families about a change or urgent news'
+      'Text families about a change or urgent news', 'Keep the schedule in sync with the club\'s calendar'
     ]);
     TestBed.resetTestingModule();
     expect(mount('/teams/t13/schedule', ['coach'], ['attendance'])[0]).toBe('Add a practice or a repeating series');
