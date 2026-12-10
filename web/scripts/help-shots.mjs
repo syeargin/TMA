@@ -49,7 +49,16 @@ const SHOTS = {
   "invite-families": { user: "owner", url: `${T}/members`, before: async (p) => { await p.getByRole("heading", { name: "Invite someone" }).scrollIntoViewIfNeeded(); }, clip: "section.card:has(h2:text('Invite someone'))", also: "section.card:has(h2:text('Pending invites'))" },
   "team-features": { user: "owner", url: `${T}/info`, before: click("Team settings"), clip: dialog, top: 760 },
   "communications": { user: "owner", url: `${T}/communications`, clip: "main", top: 760 },
-  "confirm-payment": { user: "owner", url: `${T}/fund`, clip: "main", top: 760 }
+  "confirm-payment": { user: "owner", url: `${T}/fund`, clip: "main", top: 760 },
+  "two-step-sign-in": { user: "mom", url: "/security", clip: "main", top: 700 },
+  "day-plans": { user: "kim", url: `${T}/tournaments/e1/meals`, clip: "main", top: 760 },
+  "travel-setup": { user: "kim", url: `${T}/tournaments/e1/travel`, clip: "main", top: 760 },
+  "attendance-reports": { user: "kim", url: `${T}/roster/attendance`, before: click("Share report"), clip: dialog, top: 760 },
+  "schedule-announcement": { user: "kim", url: T, before: async (p) => { await p.getByRole("button", { name: "Post", exact: true }).first().click(); await p.waitForTimeout(400); await p.locator(`${dialog} button.chip`, { hasText: "Schedule" }).click(); await p.waitForTimeout(300); }, clip: dialog },
+  "work-matches": { user: "kim", url: `${T}/tournaments/e1/matches`, clip: "main", top: 760 },
+  "share-tournament": { user: "kim", url: `${T}/tournaments/e1`, before: async (p) => { await click("Share…")(p); await p.waitForTimeout(800); const make = p.getByRole("button", { name: "Make the link" }); if (await make.count()) { await make.click(); await p.waitForTimeout(800); } await p.evaluate(() => { const b = document.querySelector(".share-linkbox span"); if (b) b.textContent = "https://teemhub.net/s/x7Kq2fP0aZ9vB4nR"; }); }, clip: `${dialog} section.share-sec`, top: 760 },
+  "email-sections-send-now": { user: "owner", url: `${T}/communications`, before: async (p) => { await p.addStyleTag({ content: ".comms-save{display:none!important}" }); }, clip: "section.comms-msg:has-text('Weekly at-a-glance')", top: 900 },
+  "calendar-feed": { user: "owner", url: `${T}/info`, before: click("Calendar feed"), clip: dialog, top: 760 }
 };
 
 /** PNG → WebP, using the browser's own encoder (no image tools to install). */
