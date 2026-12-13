@@ -10,7 +10,7 @@ import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
-import { MATCH_ID, MAX_SLOTS, REF_JOBS, matchId, matchProblem, minutesOfDay, nextGroup, onDuty, rotateJobs, slotsFor, suggestedResult, tournamentDays, workList, type Match, type MatchDoc, type RefAssign, type WorkGroup, type WorkMatch } from "../../shared/matches.js";
+import { MATCH_ID, MAX_SLOTS, REF_JOBS, matchId, matchProblem, minutesOfDay, nextGroup, onDuty, poolKey, poolPaths, rotateJobs, slotsFor, suggestedResult, tournamentDays, workList, type Match, type MatchDoc, type RefAssign, type WorkGroup, type WorkMatch } from "../../shared/matches.js";
 import { loadAccess, type TeamAccess } from "../context.js";
 import { badRequest, conflict, forbidden, json, notFound, parseBody } from "../http.js";
 import type { Router } from "../router.js";
@@ -28,7 +28,12 @@ const planned = {
   ifWe: z.enum(["win", "lose"]).optional(),
   /** The match it waits on: "<date>-<n>", or in a bulk add "#<i>" for the i-th match being added. */
   after: z.string().regex(/^(\d{4}-\d{2}-\d{2}-\d{1,2}|#\d{1,2})$/).optional(),
-  pool: optStr(20)
+  pool: optStr(20),
+  /** After pool play: only if we finish this place (1 = 1st) in this pool. */
+  ifPlace: z.number().int().min(1).max(8).optional(),
+  afterPool: optStr(20),
+  /** In a bulk add, a row on another day of the tournament (day 2 after a crossover). */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
 };
 /** Time, court, opponent and sets format only: the score is left as it is. */
 const scheduleSchema = z.object({ time: z.string().max(20).optional(), court: z.string().max(40).optional(), opponent: z.string().max(80).optional(), matchNo: z.string().max(20).optional(), pool: z.string().max(20).optional(), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).optional() }).strict();
@@ -37,6 +42,7 @@ const bulkSchema = z.object({
   play: z.array(z.object({ time: optStr(20), court: optStr(40), opponent: optStr(80), matchNo: optStr(20), format: z.union([z.literal(2), z.literal(3), z.literal(5)]).default(3), ...planned }).strict()).max(MAX_SLOTS).default([]),
   work: z.array(z.object({ time: optStr(20), court: optStr(40), matchNo: optStr(20), teams: z.tuple([str(80), str(80)]).default(["", ""]), ...planned }).strict()).max(20).default([])
 }).strict().refine((b) => b.play.length + b.work.length > 0, "Nothing to add.");
+const finishSchema = z.object({ pool: str(20), place: z.number().int().min(1).max(8).nullable() }).strict();
 const slotsSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slots: z.number().int().min(1).max(MAX_SLOTS) }).strict();
 const workSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -71,8 +77,10 @@ async function ensure(teamId: string, eid: string) {
 }
 
 /** The bracket label and "if we win" link a match keeps when its score or details are saved. */
-const plannedOf = (x?: { round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string }) =>
-  ({ ...(x?.round ? { round: x.round } : {}), ...(x?.ifWe ? { ifWe: x.ifWe } : {}), ...(x?.after ? { after: x.after } : {}), ...(x?.pool?.trim() ? { pool: x.pool.trim() } : {}) });
+const plannedOf = (x?: { round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string; ifPlace?: number; afterPool?: string }) => ({
+  ...(x?.round ? { round: x.round } : {}), ...(x?.ifWe ? { ifWe: x.ifWe } : {}), ...(x?.after ? { after: x.after } : {}), ...(x?.pool?.trim() ? { pool: x.pool.trim() } : {}),
+  ...(x?.ifPlace && x.afterPool?.trim() ? { ifPlace: x.ifPlace, afterPool: x.afterPool.trim() } : {})
+});
 
 /** Who can add the matches the team works and set their ref jobs: anyone who enters scores (staff) or assigns ref jobs. */
 function canWork(a: TeamAccess) { return a.can("scores") || a.can("refjobs"); }
@@ -183,14 +191,20 @@ export function matchRoutes(r: Router) {
     const b = parseBody(bulkSchema, body);
     if (b.play.length ? !a.can("scores") : !canWork(a)) throw forbidden("Only coaches, coordinators and team admins can add matches.");
     const { days } = await tournament(a, eid);
-    if (!days.includes(b.date)) throw badRequest("That day isn't part of the tournament.");
+    const dayOf = (x: { date?: string }) => x.date ?? b.date;
+    for (const x of [b, ...b.play, ...b.work]) if (!days.includes(dayOf(x))) throw badRequest("That day isn't part of the tournament.");
     for (const t of [...b.play, ...b.work]) if (t.time && minutesOfDay(t.time) === null) throw badRequest(`Use a time like 8:00 AM (not "${t.time}").`);
+    for (const t of [...b.play, ...b.work]) if ((t.ifWe || t.after) && (t.ifPlace || t.afterPool)) throw badRequest("A match can wait on a result or on a pool finish, not both.");
     const doc = ((await getItem(keys.matches(a.teamId, eid))) ?? {}) as MatchDoc;
-    // The day's empty rows, first to last, then new ones after.
-    const taken = new Set(Object.values(doc.matches ?? {}).filter((m) => m.date === b.date).map((m) => m.n));
-    const free: number[] = [];
-    for (let n = 1; free.length < b.play.length; n++) { if (n > MAX_SLOTS) throw badRequest(`A day has at most ${MAX_SLOTS} matches we play.`); if (!taken.has(n)) free.push(n); }
-    const ids = free.map((n) => matchId(b.date, n));
+    // Each day's empty rows, first to last, then new ones after.
+    const takenOn = new Map<string, Set<number>>();
+    const taken = (d: string) => { if (!takenOn.has(d)) takenOn.set(d, new Set(Object.values(doc.matches ?? {}).filter((m) => m.date === d).map((m) => m.n))); return takenOn.get(d)!; };
+    const free: number[] = b.play.map((p) => {
+      const t = taken(dayOf(p));
+      for (let n = 1; n <= MAX_SLOTS; n++) if (!t.has(n)) { t.add(n); return n; }
+      throw badRequest(`A day has at most ${MAX_SLOTS} matches we play.`);
+    });
+    const ids = free.map((n, i) => matchId(dayOf(b.play[i]), n));
     const link = (after?: string) => {
       if (!after) return undefined;
       if (!after.startsWith("#")) { if (!doc.matches?.[after]) throw badRequest("The match it depends on isn't on the list."); return after; }
@@ -201,7 +215,7 @@ export function matchRoutes(r: Router) {
     const stamp = { updatedAt: now(), updatedBy: caller.sub };
     const plays: Match[] = b.play.map((p, i) => {
       if (p.after === `#${i}`) throw badRequest("A match can't depend on itself.");
-      return { date: b.date, n: free[i], format: p.format, sets: [], result: "", ...(p.time ? { time: p.time } : {}), ...(p.court ? { court: p.court } : {}), ...(p.opponent ? { opponent: p.opponent } : {}), ...(p.matchNo ? { matchNo: p.matchNo } : {}), ...plannedOf({ ...p, after: link(p.after) }), ...stamp };
+      return { date: dayOf(p), n: free[i], format: p.format, sets: [], result: "", ...(p.time ? { time: p.time } : {}), ...(p.court ? { court: p.court } : {}), ...(p.opponent ? { opponent: p.opponent } : {}), ...(p.matchNo ? { matchNo: p.matchNo } : {}), ...plannedOf({ ...p, after: link(p.after) }), ...stamp };
     });
     if (Object.keys(doc.work ?? {}).length + b.work.length > 40) throw badRequest("That's a lot of work matches. Remove some first.");
     const players = b.work.length ? await roster(a.teamId) : [];
@@ -211,25 +225,53 @@ export function matchRoutes(r: Router) {
       if (!w.teams[0] && !w.teams[1] && !w.round && !w.ifWe) throw badRequest("Enter the teams playing (or at least one).");
       const id = newId("w");
       const group = nextGroup(running, hasB, id);
-      const x: WorkMatch = { id, date: b.date, teams: w.teams, group, auto: true, ...(w.time ? { time: w.time } : {}), ...(w.court ? { court: w.court } : {}), ...(w.matchNo ? { matchNo: w.matchNo } : {}), ...plannedOf({ ...w, after: link(w.after) }), jobs: jobsFor(players, group, running, id), ...stamp };
+      const x: WorkMatch = { id, date: dayOf(w), teams: w.teams, group, auto: true, ...(w.time ? { time: w.time } : {}), ...(w.court ? { court: w.court } : {}), ...(w.matchNo ? { matchNo: w.matchNo } : {}), ...plannedOf({ ...w, after: link(w.after) }), jobs: jobsFor(players, group, running, id), ...stamp };
       running.work![id] = x;
       return x;
     });
     await ensure(a.teamId, eid);
     if (works.length) await ddb.send(new UpdateCommand({ TableName: TABLE, Key: keys.matches(a.teamId, eid), UpdateExpression: "SET #w = if_not_exists(#w, :e)", ExpressionAttributeNames: { "#w": "work" }, ExpressionAttributeValues: { ":e": {} } }));
-    const names: Record<string, string> = { "#w": "work", "#d": b.date };
+    const names: Record<string, string> = { "#w": "work" };
     const values: Record<string, unknown> = { ":at": now() };
     const sets = ["updatedAt = :at"];
-    plays.forEach((m, i) => { names[`#m${i}`] = matchId(b.date, m.n); values[`:m${i}`] = m; sets.push(`matches.#m${i} = :m${i}`); });
+    plays.forEach((m, i) => { names[`#m${i}`] = matchId(m.date, m.n); values[`:m${i}`] = m; sets.push(`matches.#m${i} = :m${i}`); });
     works.forEach((w, i) => { names[`#x${i}`] = w.id; values[`:x${i}`] = w; sets.push(`#w.#x${i} = :x${i}`); });
-    // Rows shown: enough for what was added. A day nobody has touched yet loses its 3 empty starter rows.
-    const top = Math.max(0, ...free.slice(0, plays.length), ...taken);
-    const untouched = doc.slots?.[b.date] === undefined && !taken.size;
-    if (plays.length && (top > slotsFor(doc, b.date) || untouched)) { values[":n"] = Math.max(top, 1); sets.push("slots.#d = :n"); }
+    // Rows shown on each day: enough for what was added. A day nobody has touched yet loses its 3 empty starter rows.
+    [...new Set(plays.map((m) => m.date))].forEach((d, j) => {
+      const before = new Set(Object.values(doc.matches ?? {}).filter((m) => m.date === d).map((m) => m.n));
+      const top = Math.max(0, ...plays.filter((m) => m.date === d).map((m) => m.n), ...before);
+      const untouched = doc.slots?.[d] === undefined && !before.size;
+      if (top > slotsFor(doc, d) || untouched) { names[`#d${j}`] = d; values[`:n${j}`] = Math.max(top, 1); sets.push(`slots.#d${j} = :n${j}`); }
+    });
     if (!works.length) delete names["#w"];
-    if (!sets.some((x) => x.includes("#d"))) delete names["#d"];
     await ddb.send(new UpdateCommand({ TableName: TABLE, Key: keys.matches(a.teamId, eid), UpdateExpression: `SET ${sets.join(", ")}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
     return json(200, { matches: plays, work: works });
+  });
+
+  /**
+   * Where we finished a pool (staff confirm it from the posted standings), or null to clear it. The
+   * "if we finish" rows for other places drop off everywhere; clearing brings them back.
+   */
+  r.on("PUT", "/teams/{teamId}/events/{eid}/matches/finish", async ({ caller, params, body }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.requireFeature("matches");
+    if (!a.can("scores")) throw forbidden("Only coaches, coordinators and team admins can set where we finished.");
+    const eid = checkId(params.eid, "event");
+    const b = parseBody(finishSchema, body);
+    await tournament(a, eid);
+    const doc = (await getItem(keys.matches(a.teamId, eid))) as MatchDoc | undefined;
+    const pool = poolKey(b.pool);
+    const path = poolPaths(doc).find((p) => p.pool === pool);
+    if (!path) throw notFound("There's nothing after that pool that depends on where we finish.");
+    await ensure(a.teamId, eid);
+    await ddb.send(new UpdateCommand({ TableName: TABLE, Key: keys.matches(a.teamId, eid), UpdateExpression: "SET finishes = if_not_exists(finishes, :e)", ExpressionAttributeValues: { ":e": {} } }));
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE, Key: keys.matches(a.teamId, eid),
+      UpdateExpression: b.place === null ? "REMOVE finishes.#p SET updatedAt = :at" : "SET finishes.#p = :f, updatedAt = :at",
+      ExpressionAttributeNames: { "#p": pool }, ExpressionAttributeValues: { ":at": now(), ...(b.place === null ? {} : { ":f": b.place }) }
+    }));
+    console.log(JSON.stringify({ msg: "pool finish", teamId: a.teamId, eid, pool, place: b.place, by: caller.sub }));
+    return json(200, { pool, place: b.place });
   });
 
   /**

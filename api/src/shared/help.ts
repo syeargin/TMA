@@ -525,16 +525,36 @@ export const HELP_TOPICS: HelpTopic[] = [
     steps: [
       "Open the tournament from **Tournaments**, then **Matches**. Each day starts with 3 match rows.",
       "Fastest way in: tap **Edit** on a day and type each row's time, court and opponent straight into the table. Each row saves as you leave it, **Enter** moves down, and the next row's time and court are guessed from the one above. Type \"Lakeside v Coastal\" as the opponent for a match the team works.",
-      "Or tap **Add matches**: **One at a time** (tap the time, court and opponent, then **Add · next match**), **Fill from the pool** (the pool's teams, your number, the court and first time add every match you play and work), or **Next round** (pick the bracket and round; it can add what happens if you win and if you lose).",
-      "\"If we win\" and \"if we lose\" rows show as possible until the match before is scored, then the one that didn't happen drops off.",
-      "**Match #** is the number on the tournament's pool or bracket sheet, so the team sees the same M2 or M4 that's on the wall. **Fill from the pool** fills it in; in **Edit**, type it (\"P7 2\" sets the pool too). A number used twice in a pool is flagged.",
+      "Or tap **Add matches**: **One at a time** (tap the time, court and opponent, then **Add · next match**), **Fill from the pool** (the pool's teams, your number, the court and first time add every match you play and work), or **Next round** (what comes after a new bracket match, a match already on the list, or your finish in a pool; see **Crossovers and day 2**).",
+      "\"If we win\", \"if we lose\" and \"if we finish 2nd\" rows show as possible until the match before is scored or you confirm where you finished the pool, then the ones that didn't happen drop off.",
+      "**Match #** is the number on the tournament's pool or bracket sheet, so the team sees the same M2 or M4 that's on the wall. Full codes like R1P1M3 or R2GM5 work too, and sort by round, pool and match. **Fill from the pool** fills it in; in **Edit**, type it (\"P7 2\" sets the pool too). A number used twice in a pool is flagged.",
       "To delete a match, tap **Edit**, then **✕** on its row. You have 10 seconds to **Undo**. A match with a score, or rows that wait on it, asks first.",
       "Tap **Enter score** on a match, pick **2 sets**, **Best of 3** or **Best of 5**, and type each set's score (us–them). The outcome fills in from the sets; a 2-set match that ends 1–1 needs you to pick **Win** or **Loss**. Tap **Save match**.",
       "To let a parent in the stands enter scores, tap **Choose a parent** next to Scorekeeper and pick them. They can enter scores for that tournament only, and see it under **For you** on Home."
     ],
     tips: ["Everything you enter adds up on the **Stats** tab for the whole season."],
     go: { label: "Open tournaments", path: "tournaments" },
-    feature: "matches", places: ["tournament:matches", "stats", "tournament"], related: ["follow-results", "ref-jobs"]
+    feature: "matches", places: ["tournament:matches", "stats", "tournament"], related: ["crossovers", "follow-results", "ref-jobs"]
+  },
+  {
+    id: "crossovers", role: "staff", title: "Crossovers and day 2: matches that depend on how you do",
+    summary: "Add what you play or work after pool play, by where you finish, and what comes after a match if you win or lose. Confirm the finish and the rest drops off.",
+    keywords: ["crossover", "crossovers", "day 2", "day two", "gold", "silver", "bracket", "finish", "standings", "1st", "2nd", "3rd", "future", "otto", "tournament site", "paste", "if we win", "if we lose", "if we finish", "R1P1", "match code", "TBD", "placeholder", "playoffs"],
+    steps: [
+      "Open the tournament, then **Matches**, and tap **Next round**.",
+      "Under **Comes after**, pick **Our finish in a pool**. Choose the pool (R1P1, say), how many teams are in it, and the sets.",
+      "Add a line for each finish: 1st, 2nd, 3rd. Each line says whether you **Play** or **Work**, the match code (type X1 and it becomes R1X1M1), the time, the court and the opponent or teams if known. A finish can have two lines, like play one crossover and work another.",
+      "On the tournament site, copy the pool's **Future** table and tap **Paste from the tournament site**. Tap **Read it** and the lines fill in, with the day. Check them before you add.",
+      "For day 2, pick **A match we play** (the crossover, say). Under **If we win** and **If we lose**, choose **We play**, **We work** or **Nothing yet**, then the bracket and round, match code, day, time, court and opponent.",
+      "When the pool's done, the Matches tab asks **How did we finish?**. If the scores make it clear (won them all, lost them all), it suggests a finish. Tap the place: the other finishes' rows drop off. Tap **Change finish** if the standings change."
+    ],
+    tips: [
+      "Families see \"if we finish 2nd\" next to these rows on the friends and family page, and they drop off there too once you confirm.",
+      "Ties in pool standings go by match wins, then set percentage, then points, so check the standings on the tournament site before you confirm."
+    ],
+    feature: "matches",
+    go: { label: "Open tournaments", path: "tournaments" },
+    places: ["tournament:matches", "tournament"], related: ["enter-scores", "work-matches", "share-tournament"]
   },
   {
     id: "invite-families", role: "staff", title: "Invite families, and send invites that are waiting",

@@ -365,6 +365,7 @@ export class TeamStore implements OnDestroy {
     } catch (err) { this.toast.show(explain(err), true); return false; }
   }
   deleteMatch(eid: string, mid: string, dependents: 'keep' | 'delete', done = 'Match deleted') { return this.save(done, (t) => this.api.deleteMatch(t, eid, mid, dependents)); }
+  setFinish(eid: string, pool: string, place: number | null, done: string) { return this.save(done, (t) => this.api.setFinish(t, eid, pool, place)); }
   addMatches(eid: string, b: AddMatches, done: string) { return this.save(done, (t) => this.api.addMatches(t, eid, b)); }
   private patchMatches(eid: string, fn: (d: MatchDoc) => MatchDoc) {
     const b = this.bundle();

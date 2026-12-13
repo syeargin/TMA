@@ -101,7 +101,7 @@ describe('adding matches quickly', () => {
     const { store, c } = sheet({}, 'round');
     c.setRound('court', '3'); c.setRound('time', '9:00 AM');
     expect(c.roundRows().map((r) => `${r.time} ${r.kind} ${r.text} (${r.note})`)).toEqual([
-      '9:00 AM play Gold Quarterfinal (opponent TBD)', '10:00 AM play Gold Semifinal (if we win)', '10:00 AM work Work: Gold Quarterfinal (if we lose · teams TBD)'
+      '9:00 AM play Gold Quarterfinal (opponent TBD)', '10:00 AM play Gold Semifinal (if we win)', '10:00 AM work Work: Gold Quarterfinal (if we lose)'
     ]);
     await c.addRound();
     expect(store.addMatches).toHaveBeenCalledWith('wc', {
