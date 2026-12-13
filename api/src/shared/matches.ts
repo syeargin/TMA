@@ -30,7 +30,15 @@ export type Match = {
  * Bracket play (fast match entry): a label like "Gold Semifinal", and a row that only happens if we
  * win (or lose) another match. Once that match has a result, the row that didn't happen drops off.
  */
-export type Planned = { round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string };
+export type Planned = {
+  round?: string; ifWe?: "win" | "lose"; after?: string; pool?: string;
+  /**
+   * After pool play: a row that only happens if we finish this place (1 = 1st) in a pool. The
+   * tournament's "Future" table: finish 2nd → play R1X3M1 at 11:30 on Ct 9. Once staff confirm the
+   * finish, the other places' rows drop off.
+   */
+  ifPlace?: number; afterPool?: string;
+};
 /**
  * A match's number on the tournament's sheet ("2", or "154" in a bracket), and its pool ("7") when a
  * day has more than one. Text, as the tournament writes it. Rows without one show no number.
@@ -54,7 +62,11 @@ export type WorkMatch = {
   shift?: number;
   updatedAt?: string; updatedBy?: string;
 } & Planned;
-export type MatchDoc = { matches?: Record<string, Match>; slots?: Record<string, number>; scorekeeper?: string; work?: Record<string, WorkMatch> };
+export type MatchDoc = {
+  matches?: Record<string, Match>; slots?: Record<string, number>; scorekeeper?: string; work?: Record<string, WorkMatch>;
+  /** Where we finished each pool, as staff confirmed it (pool → place, 1 = 1st). */
+  finishes?: Record<string, number>;
+};
 
 export const REF_SETS: RefSet[] = ["s1", "s2", "s3"];
 export const REF_JOBS = ["Book", "Score", "Libero", "Lines", "Off", "Playing"];
@@ -172,11 +184,77 @@ function add(t: Totals, m: Match) {
   for (const x of m.sets) { t.pointsFor += x.us; t.pointsAgainst += x.them; }
 }
 
-/** A row that waits on another match ("if we win") whose result went the other way: it won't happen. */
-export function dropped(doc: MatchDoc | undefined, x: Planned | null | undefined): boolean {
-  if (!x?.ifWe || !x.after) return false;
-  const r = doc?.matches?.[x.after]?.result;
-  return (x.ifWe === "win" && r === "L") || (x.ifWe === "lose" && r === "W");
+/**
+ * A row that won't happen: it waits on a match ("if we win") whose result went the other way, or on a
+ * pool finish ("if we finish 1st") when we finished somewhere else, or on a row that itself won't happen
+ * (1st's crossover drops, so does the Gold match after it).
+ */
+export function dropped(doc: MatchDoc | undefined, x: Planned | null | undefined, depth = 0): boolean {
+  if (!x || depth > 12) return false;
+  if (x.ifPlace && x.afterPool) {
+    const f = doc?.finishes?.[poolKey(x.afterPool)];
+    if (f && f !== x.ifPlace) return true;
+  }
+  if (x.after) {
+    const before = doc?.matches?.[x.after];
+    if (x.ifWe) {
+      const r = before?.result;
+      if ((x.ifWe === "win" && r === "L") || (x.ifWe === "lose" && r === "W")) return true;
+    }
+    if (before && dropped(doc, before, depth + 1)) return true;
+  }
+  return false;
+}
+
+/** How a pool is keyed for its finish: "R1P1", "1" (from "Pool 1"), as typed, without case. */
+export const poolKey = (pool: string) => pool.trim().replace(/^pool\s*/i, "").toUpperCase();
+/** "Pool 1", or the tournament's own name for it ("R1P1"). */
+export const poolName = (pool: string) => { const k = pool.trim().replace(/^pool\s*/i, ""); return /^\d+$/.test(k) ? `Pool ${k}` : k; };
+export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
+/** "If we win M3", "If we lose", "If we finish 2nd in R1P1": what a planned row waits on, or "". */
+export function ifText(doc: MatchDoc | undefined, x: Planned): string {
+  if (x.ifPlace && x.afterPool) return `If we finish ${ordinal(x.ifPlace)} in ${poolName(x.afterPool)}`;
+  if (!x.ifWe) return "";
+  const before = x.after ? doc?.matches?.[x.after] : undefined;
+  const what = before ? matchLabel(before) || before.round || (before.opponent ? `vs ${before.opponent}` : "") : "";
+  return `If we ${x.ifWe}${what ? ` ${what}` : ""}`;
+}
+
+/** The pools we have "if we finish" rows for, with the places they cover and the finish if confirmed. */
+export function poolPaths(doc: MatchDoc | undefined): { pool: string; name: string; places: number[]; finish?: number; date: string }[] {
+  const rows = [...Object.values(doc?.matches ?? {}), ...Object.values(doc?.work ?? {})].filter((x) => x.ifPlace && x.afterPool);
+  const by = new Map<string, { pool: string; places: Set<number>; date: string }>();
+  for (const x of rows) {
+    const k = poolKey(x.afterPool!);
+    const cur = by.get(k) ?? { pool: x.afterPool!.trim(), places: new Set<number>(), date: x.date };
+    cur.places.add(x.ifPlace!);
+    if (x.date < cur.date) cur.date = x.date;
+    by.set(k, cur);
+  }
+  return [...by.entries()].map(([k, v]) => ({
+    pool: k, name: poolName(v.pool), places: [...v.places].sort((a, b) => a - b), date: v.date,
+    ...(doc?.finishes?.[k] ? { finish: doc.finishes[k] } : {})
+  }));
+}
+
+/**
+ * Where our scores alone say we finished a pool: 1st if we won every match in it, last if we lost
+ * every one. Otherwise it takes the other teams' results too (wins, then set %, then point ratio), so
+ * staff pick it from the posted standings.
+ */
+/** The pool matches we play in a pool (not the ones that depend on how we do), by pool or by code (R1P1M3). */
+export function poolMatches(doc: MatchDoc | undefined, pool: string): Match[] {
+  const k = poolKey(pool);
+  return Object.values(doc?.matches ?? {}).filter((m) => !m.ifPlace && !m.ifWe && (m.pool ? poolKey(m.pool) : (m.matchNo ? readCode(m.matchNo)?.pool ?? '' : '')) === k);
+}
+
+export function finishFromScores(doc: MatchDoc | undefined, pool: string, teams: number): number | null {
+  const ms = poolMatches(doc, pool);
+  if (!ms.length || ms.some((m) => !m.result)) return null;
+  if (ms.every((m) => m.result === "W")) return 1;
+  if (ms.every((m) => m.result === "L")) return teams;
+  return null;
 }
 
 /** Slots shown for a day: what staff set, never fewer than the matches entered on it. */
@@ -327,10 +405,37 @@ export function nextRound(round: string): string {
   return i < 0 ? "Next round" : i < 2 ? "Quarterfinal" : ROUNDS[i + 1];
 }
 
-/** "M2", or "P7 · M2" when the day has more than one pool; "" without a number. */
+/**
+ * A tournament's own match code: round, then pool (P), crossover (X) or bracket (letters), then the
+ * match: "R1P1M3" (round 1, pool 1, match 3), "R1X3M1" (crossover 3), "R2GM5" (round 2, Gold, match 5).
+ */
+export const MATCH_CODE = /^R(\d{1,2})([A-Z]{1,3})(\d{0,3})M(\d{1,3})$/i;
+export type MatchCode = { round: number; kind: string; group: number; match: number; pool: string };
+export function readCode(no?: string): MatchCode | null {
+  const m = MATCH_CODE.exec((no ?? "").trim());
+  if (!m) return null;
+  return { round: +m[1], kind: m[2].toUpperCase(), group: +(m[3] || 0), match: +m[4], pool: `R${m[1]}${m[2]}${m[3]}`.toUpperCase() };
+}
+/**
+ * Short forms typed after a pool: "X3" → "R1X3M1" (the crossover, from pool R1P1's round), "G5" →
+ * "R1GM5"; anything else as typed.
+ */
+export function expandCode(input: string, pool?: string): string {
+  const t = input.trim();
+  const r = /^R(\d{1,2})/i.exec(pool ?? "")?.[1];
+  if (!r) return t;
+  const x = /^X(\d{1,2})$/i.exec(t);
+  if (x) return `R${r}X${x[1]}M1`;
+  const b = /^([A-Z]{1,3})M?(\d{1,3})$/i.exec(t);
+  if (b && !/^(P|M)$/i.test(b[1])) return `R${r}${b[1].toUpperCase()}M${b[2]}`;
+  return t;
+}
+
+/** "M2", or "P7 · M2" when the day has more than one pool; a tournament code as it is ("R1X3M1"); "" without a number. */
 export function matchLabel(x: Numbered, showPool = false): string {
   const no = (x.matchNo ?? "").trim();
   if (!no) return "";
+  if (readCode(no)) return no.toUpperCase();
   const pool = (x.pool ?? "").trim();
   return showPool && pool ? `P${pool} · M${no}` : `M${no}`;
 }
@@ -355,10 +460,16 @@ export function duplicateNumbers(doc: MatchDoc | undefined, date: string): Set<s
   return new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
 }
 
-/** Sort key for a match number: numbers in number order ("2" before "10"), anything else after. */
+/**
+ * Sort key for a match number: numbers in number order ("2" before "10"), tournament codes by round,
+ * then pools before crossovers before brackets, then match ("R1P1M3" < "R1X3M1" < "R2GM1"); anything
+ * else after.
+ */
 export function numberKey(no?: string): number {
+  const c = readCode(no);
+  if (c) return 2e5 + c.round * 1e4 + (c.kind === "P" ? 0 : c.kind === "X" ? 1 : 2) * 3000 + c.group * 100 + c.match;
   const n = parseInt((no ?? "").replace(/\D+/g, ""), 10);
-  return Number.isFinite(n) ? n : 1e6;
+  return Number.isFinite(n) ? Math.min(n, 1e5) : 1e6;
 }
 
 /**
@@ -367,7 +478,56 @@ export function numberKey(no?: string): number {
  */
 export function readMatchNo(input: string): { matchNo: string; pool?: string } {
   const t = input.trim();
+  // A tournament code carries its pool: "R1P1M3" is in pool R1P1.
+  const code = readCode(t);
+  if (code) return { matchNo: t.toUpperCase(), ...(code.kind === "P" ? { pool: code.pool } : {}) };
   const both = /^p(?:ool)?\s*([\w]+)\s*[-·.,/\s]\s*m?\s*([\w-]+)$/i.exec(t) ?? /^(\d+)\s*[-·./]\s*m?\s*(\d+)$/i.exec(t);
   if (both) return { pool: both[1], matchNo: both[2] };
   return { matchNo: t.replace(/^m(?:atch)?\s*#?\s*(?=\w)/i, "") };
+}
+
+/** One line of a pool's "Future" table: finish this place → play (or work) this match. */
+export type FutureLine = { place: number; work: boolean; code: string; time: string; court: string; weekday: string };
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/**
+ * Reads the "Future" table copied from a tournament site's pool page, where each cell comes out on
+ * its own line:
+ *
+ *   1st / (team name / plays) / R1X1M1 / Sat 12:30 pm / Ct 9 A5 Sportsplex
+ *   1st / Work[: team] / R1X2M1 / Sat 11:30 am / Ct 7 A5 Sportsplex
+ *
+ * Anything before "Future" (standings, the pool's own schedule) is skipped. Lines it can't place go
+ * back in `skipped`, so nothing is lost silently.
+ */
+export function readFuture(text: string): { lines: FutureLine[]; skipped: string[] } {
+  const all = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const start = all.findIndex((l) => /^future$/i.test(l));
+  const rows = start >= 0 ? all.slice(start + 1) : all;
+  const lines: FutureLine[] = [];
+  const skipped: string[] = [];
+  let cur: FutureLine | null = null;
+  const done = () => { if (cur && (cur.code || cur.time)) lines.push(cur); else if (cur) skipped.push(`${ordinal(cur.place)}`); cur = null; };
+  for (const l of rows) {
+    const place = /^(\d)(?:st|nd|rd|th)\b/i.exec(l);
+    if (place) { done(); cur = { place: +place[1], work: false, code: "", time: "", court: "", weekday: "" }; continue; }
+    if (!cur) { skipped.push(l); continue; }
+    if (/^work\b/i.test(l)) { cur.work = true; continue; }
+    if (/^plays?$/i.test(l)) continue;
+    const code = /^[A-Z]\d*[A-Z]*\d*M\d+$/i.exec(l);
+    if (code && !cur.code) { cur.code = l.toUpperCase(); continue; }
+    const when = /^(?:(sun|mon|tue|wed|thu|fri|sat)\w*\.?\s+)?(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)$/i.exec(l);
+    if (when) { cur.time = readTime(when[2]) || when[2]; cur.weekday = when[1]?.toLowerCase().slice(0, 3) ?? ""; continue; }
+    const court = /^(?:ct|court)\.?\s*([\w-]+)/i.exec(l);
+    if (court) { cur.court = court[1]; continue; }
+    // A team name (once the pool's done the site shows who goes where): not needed.
+  }
+  done();
+  return { lines, skipped };
+}
+
+/** The tournament day a weekday ("sat") falls on, or "" if none does. */
+export function dayOfWeek(days: readonly string[], weekday: string): string {
+  const i = WEEKDAYS.indexOf(weekday);
+  return i < 0 ? "" : days.find((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === i) ?? "";
 }

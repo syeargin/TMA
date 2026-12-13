@@ -2,7 +2,7 @@
  * Tournament details for the emails (the packet and the weekly email): the matches staff entered, a
  * player's ref jobs, the first match, and how the team did. All from the tournament's MatchDoc.
  */
-import { dropped, matchLabel, minutesOfDay, poolsOn, tournamentDays, tournamentView, workList, type MatchDoc, type RefSet } from "../../shared/matches.js";
+import { dropped, ifText, matchLabel, minutesOfDay, numberKey, poolsOn, tournamentDays, tournamentView, workList, type MatchDoc, type RefSet } from "../../shared/matches.js";
 import { shortDate } from "./schedule.js";
 import { str, type Team } from "./content.js";
 
@@ -12,7 +12,7 @@ export type MatchDay = { date: string; pool: string; rows: MatchLine[] };
 
 const eventOf = (t: Team, eid: string) => t.events.find((e) => e.eid === eid) as Row | undefined;
 const daysOf = (t: Team, eid: string) => { const e = eventOf(t, eid); return e ? tournamentDays(str(e.date), str(e.endDate) || undefined) : []; };
-const sortKey = (time?: string, no?: string) => (minutesOfDay(time) ?? 10_000) * 1000 + (parseInt((no ?? "").replace(/\D+/g, ""), 10) || 999);
+const sortKey = (time?: string, no?: string) => (minutesOfDay(time) ?? 10_000) * 1e7 + numberKey(no);
 
 /** The tournament's matches by day, as staff entered them: ours to play and ours to work. Rows that won't happen are left out. */
 export function matchDays(t: Team, eid: string): MatchDay[] {
@@ -21,16 +21,16 @@ export function matchDays(t: Team, eid: string): MatchDay[] {
   return daysOf(t, eid).map((date) => {
     const multi = poolsOn(doc, date).length > 1;
     const play = Object.values(doc.matches ?? {}).filter((m) => m.date === date && !dropped(doc, m) && (m.time || m.opponent || m.matchNo || m.round))
-      .map((m) => ({ k: sortKey(m.time, m.matchNo), line: { label: matchLabel(m, multi), time: m.time ?? "", court: m.court ?? "", work: false, text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · ") + ifWe(m.ifWe) } }));
+      .map((m) => ({ k: sortKey(m.time, m.matchNo), line: { label: matchLabel(m, multi), time: m.time ?? "", court: m.court ?? "", work: false, text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · ") + paren(ifText(doc, m)) } }));
     const work = workList(doc).filter((w) => w.date === date && !dropped(doc, w))
-      .map((w) => ({ k: sortKey(w.time, w.matchNo), line: { label: matchLabel(w, multi), time: w.time ?? "", court: w.court ?? "", work: true, text: `We work: ${w.teams.filter(Boolean).join(" v ") || w.round || "teams TBD"}${ifWe(w.ifWe)}` } }));
+      .map((w) => ({ k: sortKey(w.time, w.matchNo), line: { label: matchLabel(w, multi), time: w.time ?? "", court: w.court ?? "", work: true, text: `We work: ${w.teams.filter(Boolean).join(" v ") || w.round || "teams TBD"}${paren(ifText(doc, w))}` } }));
     const pools = poolsOn(doc, date);
     return { date: shortDate(date), pool: pools.length === 1 ? pools[0] : "", rows: [...play, ...work].sort((a, b) => a.k - b.k).map((x) => x.line) };
   }).filter((d) => d.rows.length);
 }
 
 /** Bracket matches that only happen one way. */
-const ifWe = (v?: "win" | "lose") => (v ? ` (if we ${v})` : "");
+const paren = (t: string) => (t ? ` (${t.charAt(0).toLowerCase()}${t.slice(1)})` : "");
 
 const JOB_WORDS: Record<string, string> = { Book: "scorebook", Score: "scoreboard", Libero: "libero tracker", Lines: "line judge" };
 const SET_WORDS: Record<RefSet, string> = { s1: "set 1", s2: "set 2", s3: "set 3" };

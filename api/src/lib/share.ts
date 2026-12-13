@@ -19,7 +19,7 @@ import { getClub } from "./clubs.js";
 import { getComms, zoneOf } from "./comms/planner.js";
 import { localParts } from "./comms/zoned.js";
 import {
-  dropped, matchLabel, minutesOfDay, onDuty, poolsOn, setText, tournamentDays, tournamentView, workList,
+  dropped, ifText, matchLabel, numberKey, minutesOfDay, onDuty, poolsOn, setText, tournamentDays, tournamentView, workList,
   type MatchDoc, type RefSet, type WorkGroup
 } from "../shared/matches.js";
 
@@ -97,6 +97,8 @@ export type PublicRow = {
   id: string; work: boolean; label: string; time: string; court: string; date: string;
   /** Ours: "vs Spikes 13", "Gold Semifinal"; worked: "Aces v Bolts". */
   text: string; ifWe?: "win" | "lose";
+  /** What it waits on: "If we win M3", "If we finish 2nd in R1P1". */
+  cond?: string;
   result?: "W" | "L"; score?: string;
 };
 export type PublicDay = { date: string; pool: string; rows: PublicRow[] };
@@ -113,7 +115,7 @@ export type PublicView =
 
 const JOB_NAMES: Record<string, string> = { Book: "Scorebook", Score: "Scoreboard", Libero: "Libero tracker", Lines: "Line judge" };
 const SET_NO: Record<RefSet, string> = { s1: "1", s2: "2", s3: "3" };
-const sortKey = (time?: string, no?: string) => (minutesOfDay(time) ?? 10_000) * 1000 + (parseInt((no ?? "").replace(/\D+/g, ""), 10) || 999);
+const sortKey = (time?: string, no?: string) => (minutesOfDay(time) ?? 10_000) * 1e7 + numberKey(no);
 export const GROUP_LABELS: Record<WorkGroup, string> = { A: "Group A", B: "Group B", all: "Whole team" };
 
 /** What a share link opens, or null if it's off, unknown, or the team is gone or archived. */
@@ -203,12 +205,12 @@ export async function publicView(code: string, now = new Date()): Promise<Public
     const play: (PublicRow & { k: number })[] = Object.entries(doc?.matches ?? {}).filter(([, m]) => m.date === d && !dropped(doc, m) && (m.time || m.opponent || m.matchNo || m.round))
       .map(([id, m]) => ({
         k: sortKey(m.time, m.matchNo), id, work: false, date: d, label: matchLabel(m, multi), time: m.time ?? "", court: m.court ?? "",
-        text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · "), ...(m.ifWe ? { ifWe: m.ifWe } : {}),
+        text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · "), ...(m.ifWe ? { ifWe: m.ifWe } : {}), ...(ifText(doc, m) ? { cond: ifText(doc, m) } : {}),
         ...(opts.results && m.result ? { result: m.result, score: setText(m.sets) } : {})
       }));
     const work: (PublicRow & { k: number })[] = opts.works ? workList(doc).filter((w) => w.date === d && !dropped(doc, w)).map((w) => ({
       k: sortKey(w.time, w.matchNo), id: w.id, work: true, date: d, label: matchLabel(w, multi), time: w.time ?? "", court: w.court ?? "",
-      text: w.teams.filter(Boolean).join(" v ") || w.round || "Teams TBD", ...(w.ifWe ? { ifWe: w.ifWe } : {})
+      text: w.teams.filter(Boolean).join(" v ") || w.round || "Teams TBD", ...(w.ifWe ? { ifWe: w.ifWe } : {}), ...(ifText(doc, w) ? { cond: ifText(doc, w) } : {})
     })) : [];
     const pools = poolsOn(doc, d);
     return { date: d, pool: pools.length === 1 ? pools[0] : "", rows: [...play, ...work].sort((a, b) => a.k - b.k).map(({ k: _k, ...r }) => r) };

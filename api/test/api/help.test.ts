@@ -19,10 +19,10 @@ const view = (topic: string, role = "parent", via = "browse") => anon("POST", "/
 const month = new Date().toISOString().slice(0, 7);
 
 describe("help guide content", () => {
-  it("has 34 topics with unique ids, steps and working links between them", () => {
-    expect(HELP_TOPICS).toHaveLength(34);
+  it("has 35 topics with unique ids, steps and working links between them", () => {
+    expect(HELP_TOPICS).toHaveLength(35);
     const ids = new Set(HELP_TOPICS.map((t) => t.id));
-    expect(ids.size).toBe(34);
+    expect(ids.size).toBe(35);
     for (const t of HELP_TOPICS) {
       expect(t.id).toMatch(/^[a-z][a-z-]+$/);
       expect(t.steps.length).toBeGreaterThanOrEqual(2);
@@ -131,7 +131,7 @@ describe("help counts", () => {
     const r = await call("GET", "/admin/help", "u-owner", undefined, "owner@example.com");
     expect(r.status).toBe(200);
     expect(r.body.topics[0]).toMatchObject({ id: "answer-availability", views: 2, thisMonth: 2, byRole: { parent: 1, staff: 1, admin: 0, none: 0 } });
-    expect(r.body.topics).toHaveLength(34);
+    expect(r.body.topics).toHaveLength(35);
     expect(r.body).toMatchObject({ searches: 2, misses: 1, via: { browse: 1, search: 1, popular: 0 }, months: 3 });
   });
 });

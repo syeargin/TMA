@@ -60,7 +60,7 @@ import type { PublicRow, PublicShare } from '../../core/models';
                   <div class="share-time">{{ r.time || 'TBD' }}<div class="muted small">@if (r.court) { Ct {{ r.court }} }</div></div>
                   <div class="grow">
                     @if (r.work) { <span class="muted">Team works: {{ r.text }}</span> } @else { <b>{{ r.text }}</b> }
-                    <div class="muted small">{{ [r.label, r.ifWe ? 'If we ' + r.ifWe : '', r.score || ''].filter(nonEmpty).join(' · ') }}</div>
+                    <div class="muted small">{{ [r.label, r.cond || (r.ifWe ? 'If we ' + r.ifWe : ''), r.score || ''].filter(nonEmpty).join(' · ') }}</div>
                   </div>
                   @if (r.result) { <span class="pill" [class.p-ok]="r.result === 'W'" [class.p-bad]="r.result === 'L'">{{ r.result === 'W' ? 'Won' : 'Lost' }}</span> }
                   @else if (r.work) { <span class="pill p-feed">Reffing</span> }

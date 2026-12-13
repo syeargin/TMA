@@ -1,5 +1,5 @@
 import { Component, OnDestroy, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
-import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, duplicateNumbers, matchLabel, matchProblem, minutesOfDay, numberKey, poolsOn, readMatchNo, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
+import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, finishFromScores, ifText, ordinal, poolKey, poolMatches, poolName, poolPaths, duplicateNumbers, matchLabel, matchProblem, minutesOfDay, numberKey, poolsOn, readMatchNo, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
 import { AddMatches } from './add-matches';
 import { fmt, fmtRange } from '../../core/dates';
 import type { TeamEvent } from '../../core/models';
@@ -68,6 +68,33 @@ const MAX_SETS = 5;
       </div>
     </section>
 
+    @for (p of paths(); track p.pool) {
+      <section class="card mt-finish" [class.done]="p.finish && changing() !== p.pool" [attr.aria-label]="'Where we finished ' + p.name">
+        @if (p.finish && changing() !== p.pool) {
+          <div class="row mt-finish-row">
+            <span class="grow">We finished <b>{{ ordinal(p.finish) }}</b> in {{ p.name }}. @if (p.after) { <span class="muted small">Next: {{ p.after }}</span> }</span>
+            @if (staff()) {
+              @if (undoPool() === p.pool) { <button class="link-btn small" type="button" (click)="setFinish(p.pool, null)">Undo</button> }
+              <button class="link-btn small" type="button" (click)="changing.set(p.pool)">Change finish</button>
+            }
+          </div>
+        } @else {
+          <div class="mt-finish-q">
+            <b>How did we finish {{ p.name }}?</b>
+            <span class="muted small">@if (p.suggest) { Looks like {{ ordinal(p.suggest) }} from the scores. } The matches after the pool show as “if” rows until you pick.</span>
+          </div>
+          @if (staff()) {
+            <div class="am-chips" role="group" [attr.aria-label]="'Our finish in ' + p.name">
+              @for (n of p.places; track n) {
+                <button type="button" class="chip" [class.suggest]="n === p.suggest" [attr.aria-pressed]="n === p.finish" [disabled]="busyFinish()" (click)="setFinish(p.pool, n)">{{ ordinal(n) }}@if (n === p.suggest) { <span class="sr-only"> (suggested)</span> }</button>
+              }
+              @if (changing() === p.pool) { <button class="link-btn small" type="button" (click)="changing.set(null)">Cancel</button> }
+            </div>
+          }
+        }
+      </section>
+    }
+
     @for (d of view().days; track d.date) {
       <section class="card">
         <div class="card-h"><h3>{{ day(d.date) }}</h3>
@@ -109,7 +136,7 @@ const MAX_SETS = 5;
                       <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="w.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" [disabled]="!canWork()" (change)="cellWork(w, 'court', $event)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
                       <td class="e-kind"><span class="mt-kind work">We work</span></td>
                       <td class="e-opp"><input class="mt-cell" [attr.data-cell]="d.date + ':' + i + ':opp'" [value]="teamsOf(w)" placeholder="Team v Team" aria-label="Teams playing" [attr.list]="'mt-teams-e'" [disabled]="!canWork()" (change)="cellWork(w, 'teams', $event)" (keydown.enter)="down($event, d.date, i, 'opp', d.rows.length)">
-                        @if (w.round || w.ifWe) { <div class="mt-meta2">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }@if (w.ifWe) { <span class="mt-if">{{ ifText(w) }}</span> }</div> }</td>
+                        @if (w.round || w.ifWe || w.ifPlace) { <div class="mt-meta2">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }@if (w.ifWe || w.ifPlace) { <span class="mt-if">{{ ifText(w) }}</span> }</div> }</td>
                       <td class="e-sets"></td>
                       <td class="mt-state small e-st" [class.warn]="dupes()[d.date]?.has(w.id)">{{ dupes()[d.date]?.has(w.id) ? 'Same match # as another row' : cellState()[w.id] ?? '' }}</td>
                       <td class="e-del">@if (canWork()) { <button class="mt-del" type="button" aria-label="Delete this match" title="Delete" (click)="askDelete(x, d.date)">✕</button> }</td>
@@ -122,7 +149,7 @@ const MAX_SETS = 5;
                       <td class="e-court"><input class="mt-cell sm" [attr.data-cell]="d.date + ':' + i + ':court'" [value]="r.match?.court ?? ''" [placeholder]="x.guess.court" aria-label="Court" (change)="cellPlay(d.date, r, 'court', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'court', d.rows.length)"></td>
                       <td class="e-kind"><span class="mt-kind">We play</span></td>
                       <td class="e-opp"><input class="mt-cell" [attr.data-cell]="d.date + ':' + i + ':opp'" [value]="r.match?.opponent ?? ''" [placeholder]="r.match?.round ? 'Opponent TBD' : 'Opponent'" aria-label="Opponent" [attr.list]="'mt-teams-e'" (change)="cellPlay(d.date, r, 'opponent', $event, x.guess)" (keydown.enter)="down($event, d.date, i, 'opp', d.rows.length)">
-                        @if (r.match?.round || r.match?.ifWe || r.dropped) { <div class="mt-meta2">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (r.match?.ifWe) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }</div> }</td>
+                        @if (r.match?.round || r.match?.ifWe || r.match?.ifPlace || r.dropped) { <div class="mt-meta2">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (r.match?.ifWe || r.match?.ifPlace) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }</div> }</td>
                       <td class="e-sets"><select class="mt-cell sm" aria-label="Number of sets" [disabled]="!!r.match?.sets?.length" (change)="cellPlay(d.date, r, 'format', $event, x.guess)">
                         @for (o of formats; track o) { <option [value]="o" [selected]="(r.match?.format ?? lastFormatOf(d.date)) === o">{{ formatLabel(o) }}</option> }
                       </select></td>
@@ -154,7 +181,7 @@ const MAX_SETS = 5;
                       <td class="tn c-n mt-no">{{ label(w, d.date) }}</td>
                       <td class="tn c-hide">@if (w.time) { {{ w.time }} } @else { <span class="muted">TBD</span> }</td>
                       <td class="c-hide">@if (w.court) { Ct {{ w.court }} } @else { <span class="muted">–</span> }</td>
-                      <td class="c-opp">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
+                      <td class="c-opp">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe || w.ifPlace) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
                         <div class="mt-meta muted small">{{ w.time || 'Time TBD' }}@if (w.court) { · Ct {{ w.court }} }</div></td>
                       <td colspan="3" class="c-sets"><span class="mt-grp" [class]="'mt-grp g-' + w.group">{{ groupLabel(w.group) }}</span>@if (w.auto) { <span class="muted small"> auto</span> }
                         @if (jobSummary(w); as js) { <div class="muted small">{{ js }}</div> }</td>
@@ -170,7 +197,7 @@ const MAX_SETS = 5;
                     <td class="tn c-hide">@if (r.match?.time) { {{ r.match!.time }} } @else { <span class="muted">TBD</span> }</td>
                     <td class="c-hide">@if (r.match?.court) { Ct {{ r.match!.court }} } @else { <span class="muted">–</span> }</td>
                     <td class="c-opp">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
-                      @if (r.match?.ifWe) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }
+                      @if (r.match?.ifWe || r.match?.ifPlace) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }
                       <div class="mt-meta muted small">{{ r.match?.time || 'Time TBD' }}@if (r.match?.court) { · Ct {{ r.match!.court }} }</div></td>
                     <td class="c-sets">
                       @if (r.match?.sets?.length) {
@@ -354,7 +381,13 @@ export class Matches implements OnDestroy {
   readonly keeperName = computed(() => this.store.authorName(this.doc()?.scorekeeper));
   /** The first row without a result: "Enter next score". */
   readonly nextRow = computed(() => {
-    for (const d of this.view().days) for (const r of d.rows) if (!r.match?.result && !r.dropped) return { ...r, date: d.date };
+    // The earliest match still to play, by time (rows are in the order they were added).
+    for (const d of this.view().days) {
+      const left = d.rows.filter((r) => r.match && !r.match.result && !r.dropped)
+        .sort((a, b) => (minutesOfDay(a.match!.time) ?? 9999) - (minutesOfDay(b.match!.time) ?? 9999) || numberKey(a.match!.matchNo) - numberKey(b.match!.matchNo));
+      const r = left[0] ?? d.rows.find((x) => !x.match?.result && !x.dropped);
+      if (r) return { ...r, date: d.date };
+    }
     return null;
   });
   /** Parents on the team, for the scorekeeper list, with whether their family is going. */
@@ -459,7 +492,7 @@ export class Matches implements OnDestroy {
   /** One day's rows, playing and working, in time order (rows without a time keep their place). */
   merged(date: string, rows: DayRow[]) {
     // By time, then the sheet's match number; rows without a time keep their place at the end.
-    const key = (t: string | undefined, i: number, no?: string) => (minutesOfDay(t) ?? 10000 + i) + Math.min(numberKey(no), 999) / 1000;
+    const key = (t: string | undefined, i: number, no?: string) => (minutesOfDay(t) ?? 10000 + i) + numberKey(no) / 1e7;
     // A row that didn't happen ("if we win" after a loss) is shown to staff, faded; families don't see it.
     const show = this.staff() || this.canScore();
     const out = [
@@ -469,11 +502,39 @@ export class Matches implements OnDestroy {
     return out.sort((a, b) => a.k - b.k);
   }
   isDropped(x: Planned) { return dropped(this.doc(), x); }
-  /** "If we win the Gold Quarterfinal" */
+  /** "If we win the Gold Quarterfinal", or "If we finish 2nd in R1P1" */
   ifText(x: Planned) {
+    if (!x.ifWe) return ifText(this.doc(), x);
     const d = x.after ? this.doc()?.matches?.[x.after] : undefined;
-    const what = d?.round ? `the ${d.round}` : d?.opponent ? `vs ${d.opponent}` : d ? `match ${d.n}` : 'the match before';
+    const what = d?.round ? `the ${d.round}` : d?.opponent ? `vs ${d.opponent}` : d ? (d.matchNo ? d.matchNo : `match ${d.n}`) : 'the match before';
     return `If we ${x.ifWe} ${what}`;
+  }
+
+  // ----- where we finished a pool (decides the "if we finish" rows) -----
+  readonly ordinal = ordinal;
+  readonly changing = signal<string | null>(null);
+  readonly undoPool = signal<string | null>(null);
+  readonly busyFinish = signal(false);
+  readonly paths = computed(() => {
+    const doc = this.doc();
+    return poolPaths(doc).map((p) => {
+      const played = poolMatches(doc, p.pool).length;
+      const teams = Math.max(...p.places, played + 1);
+      const places = Array.from({ length: teams }, (_, i) => i + 1);
+      const next = p.finish ? [...Object.values(doc?.matches ?? {}), ...Object.values(doc?.work ?? {})]
+        .filter((x) => x.afterPool && poolKey(x.afterPool) === p.pool && x.ifPlace === p.finish)
+        .map((x) => `${'teams' in x ? 'work' : 'play'} ${x.matchNo ?? x.round ?? ''}${x.time ? ` at ${x.time}` : ''}`.trim()) : [];
+      return { ...p, places, suggest: finishFromScores(doc, p.pool, teams), after: next.join(', ') };
+    });
+  });
+  async setFinish(pool: string, place: number | null) {
+    this.busyFinish.set(true);
+    const name = poolName(pool);
+    const ok = await this.store.setFinish(this.event().eid, pool, place, place ? `Got it: ${ordinal(place)} in ${name}` : `Cleared our finish in ${name}`);
+    this.busyFinish.set(false);
+    if (!ok) return;
+    this.changing.set(null);
+    this.undoPool.set(place ? pool : null);
   }
 
   // ----- typing into the table (fast match entry) -----
@@ -557,7 +618,7 @@ export class Matches implements OnDestroy {
     const teams: [string, string] = field === 'teams' ? (parts ? [parts[1].trim(), parts[2].trim()] : [v, '']) : w.teams;
     const no = field === 'matchNo' ? readMatchNo(v) : null;
     if (no) el.value = no.matchNo;
-    if (field === 'teams' && !teams[0] && !teams[1] && !w.round && !w.ifWe) { this.mark(w.id, 'Enter the teams'); return; }
+    if (field === 'teams' && !teams[0] && !teams[1] && !w.round && !w.ifWe && !w.ifPlace) { this.mark(w.id, 'Enter the teams'); return; }
     this.mark(w.id, 'Saving…');
     const ok = await this.store.saveWorkQuiet(this.event().eid, w.id, {
       date: w.date, teams,

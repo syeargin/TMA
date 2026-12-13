@@ -47,7 +47,7 @@ const withHistory = (v: FeedView): FeedView => ({ ...v, version: v.version ?? 0,
 
 /** The Teem Hub REST API. Every method resolves with the response body or throws an ApiError. */
 export type MatchSchedule = { time?: string; court?: string; opponent?: string; matchNo?: string; pool?: string; format?: 2 | 3 | 5 };
-type Planned = { round?: string; ifWe?: 'win' | 'lose'; after?: string; pool?: string };
+type Planned = { round?: string; ifWe?: 'win' | 'lose'; after?: string; pool?: string; ifPlace?: number; afterPool?: string; date?: string };
 export type AddMatches = {
   date: string;
   play?: ({ time?: string; court?: string; opponent?: string; matchNo?: string; format?: 2 | 3 | 5 } & Planned)[];
@@ -219,6 +219,8 @@ export class ApiService {
   /** Deletes a match we play and its row; later rows move up. Rows waiting on it are kept as plain rows or deleted too. */
   deleteMatch(teamId: string, eid: string, mid: string, dependents: 'keep' | 'delete') { return this.call<{ deleted: number; deletedWork: number }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/${enc(mid)}/delete`, { dependents }); }
   /** Several matches at once: quick add, fill from the pool, the next round. */
+  /** Where we finished a pool (null clears it): the other places' rows drop off. */
+  setFinish(teamId: string, eid: string, pool: string, place: number | null) { return this.call<{ pool: string; place: number | null }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/finish`, { pool, place }); }
   addMatches(teamId: string, eid: string, b: AddMatches) { return this.call<{ matches: Match[]; work: WorkMatch[] }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/bulk`, b); }
   setMatchSlots(teamId: string, eid: string, date: string, slots: number) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matchslots`, { date, slots }); }
   setScorekeeper(teamId: string, eid: string, sub: string | null) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/scorekeeper`, { sub }); }

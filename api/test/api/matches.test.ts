@@ -359,3 +359,164 @@ describe("match numbers and deleting a match", () => {
     expect((await call("POST", url(`matches/${D}-9/delete`), COACH)).status).toBe(404);
   });
 });
+
+describe("tournament match codes (shared)", () => {
+  it("reads codes, their pools and the short forms typed after a pool", () => {
+    expect(M.readCode("R1P1M3")).toMatchObject({ round: 1, kind: "P", group: 1, match: 3, pool: "R1P1" });
+    expect(M.readCode("r1x3m1")).toMatchObject({ round: 1, kind: "X", group: 3, match: 1 });
+    expect(M.readCode("R2GM5")).toMatchObject({ round: 2, kind: "G", group: 0, match: 5 });
+    expect(M.readCode("154")).toBeNull();
+    expect(M.readMatchNo("R1P1M3")).toEqual({ matchNo: "R1P1M3", pool: "R1P1" });
+    expect(M.readMatchNo("r1x3m1")).toEqual({ matchNo: "R1X3M1" });
+    expect(M.expandCode("X3", "R1P1")).toBe("R1X3M1");
+    expect(M.expandCode("G5", "R2P1")).toBe("R2GM5");
+    expect(M.expandCode("X3", "1")).toBe("X3");
+    expect(M.matchLabel({ matchNo: "R1X3M1", pool: "R1P1" }, true)).toBe("R1X3M1");
+    expect(M.matchLabel({ matchNo: "2", pool: "7" }, true)).toBe("P7 · M2");
+  });
+  it("sorts codes by round, then pools, crossovers and brackets, then match", () => {
+    const order = ["R2GM1", "R1X3M1", "R1P1M3", "R1P1M1", "R1X1M1", "R2GM5"].sort((a, b) => M.numberKey(a) - M.numberKey(b));
+    expect(order).toEqual(["R1P1M1", "R1P1M3", "R1X1M1", "R1X3M1", "R2GM1", "R2GM5"]);
+    expect(M.numberKey("2")).toBeLessThan(M.numberKey("10"));
+    expect(M.numberKey("154")).toBeLessThan(M.numberKey("R1P1M1"));
+  });
+});
+
+describe("after pool play: paths by finish, and day 2 after a match", () => {
+  const E = "xo", D1 = "2026-12-12", D2 = "2026-12-13";
+  const url = (p: string) => `/teams/${T}/events/${E}/${p}`;
+  const doc = async () => (await bundle(COACH)).matches[E] as MatchDoc;
+  beforeAll(async () => {
+    await put({ ...keys.event(T, E), type: "Event", eid: E, kind: "tournament", title: "Winter Classic", date: D1, endDate: D2 });
+  });
+
+  it("adds the pool, the paths for each finish, and drops the others once the finish is confirmed", async () => {
+    // Pool R1P1: we play M1 and M3, work M2.
+    let r = await call("POST", url("matches/bulk"), COACH, {
+      date: D1,
+      play: [{ time: "8:00 AM", court: "7", opponent: "NGV 13", matchNo: "R1P1M1", pool: "R1P1" }, { time: "10:00 AM", court: "7", opponent: "GRIT 13", matchNo: "R1P1M3", pool: "R1P1" }],
+      work: [{ time: "9:00 AM", court: "7", matchNo: "R1P1M2", pool: "R1P1", teams: ["GRIT 13", "NGV 13"] }]
+    });
+    expect(r.status).toBe(200);
+    // The Future table: 1st works X2 then plays X1; 2nd plays X3; 3rd plays X2.
+    r = await call("POST", url("matches/bulk"), COACH, {
+      date: D1,
+      play: [
+        { time: "12:30 PM", court: "9", matchNo: "R1X1M1", round: "Crossover", ifPlace: 1, afterPool: "R1P1" },
+        { time: "11:30 AM", court: "9", matchNo: "R1X3M1", round: "Crossover", ifPlace: 2, afterPool: "R1P1" },
+        { time: "11:30 AM", court: "7", matchNo: "R1X2M1", round: "Crossover", ifPlace: 3, afterPool: "R1P1" }
+      ],
+      work: [{ time: "11:30 AM", court: "7", matchNo: "R1X2M1", round: "Crossover", ifPlace: 1, afterPool: "R1P1" }]
+    });
+    expect(r.status).toBe(200);
+    const [x1, x3, x2] = r.body.matches;
+    expect(x3).toMatchObject({ ifPlace: 2, afterPool: "R1P1", n: 4 });
+    let d = await doc();
+    expect(M.poolPaths(d)).toEqual([{ pool: "R1P1", name: "R1P1", places: [1, 2, 3], date: D1 }]);
+    expect(M.ifText(d, x3)).toBe("If we finish 2nd in R1P1");
+    // Nothing drops before the finish is known; all three paths count as possible, not as "to play".
+    expect([x1, x2, x3].some((x) => M.dropped(d, x))).toBe(false);
+    // Scores alone: 1–1 doesn't settle it.
+    await save(COACH, `${D1}-1`, { format: 3, sets: [{ us: 16, them: 25 }, { us: 24, them: 26 }] }, E);
+    await save(COACH, `${D1}-2`, { format: 3, sets: [{ us: 25, them: 23 }, { us: 25, them: 12 }] }, E);
+    d = await doc();
+    expect(M.finishFromScores(d, "R1P1", 3)).toBeNull();
+    // Only staff confirm it; a parent can't.
+    expect((await call("PUT", url("matches/finish"), MIA, { pool: "R1P1", place: 2 })).status).toBe(403);
+    expect((await call("PUT", url("matches/finish"), COACH, { pool: "R9P9", place: 2 })).status).toBe(404);
+    expect((await call("PUT", url("matches/finish"), COACH, { pool: "r1p1", place: 2 })).body).toEqual({ pool: "R1P1", place: 2 });
+    d = await doc();
+    expect(d.finishes).toEqual({ R1P1: 2 });
+    expect(M.dropped(d, d.matches![`${D1}-${x3.n}`])).toBe(false);
+    expect(M.dropped(d, d.matches![`${D1}-${x1.n}`])).toBe(true);
+    expect(M.dropped(d, d.matches![`${D1}-${x2.n}`])).toBe(true);
+    expect(M.dropped(d, M.workList(d).find((w) => w.ifPlace === 1))).toBe(true);
+    const day = M.tournamentView(d, [D1]).days[0];
+    expect(day.totals.toPlay).toBe(1);
+    // Cleared: every path is possible again.
+    await call("PUT", url("matches/finish"), COACH, { pool: "R1P1", place: null });
+    d = await doc();
+    expect(d.finishes).toEqual({});
+    expect(M.dropped(d, d.matches![`${D1}-${x1.n}`])).toBe(false);
+    await call("PUT", url("matches/finish"), COACH, { pool: "R1P1", place: 2 });
+  });
+
+  it("hangs day 2 off the crossover: if we win, Gold on Sunday; if we lose, Silver; chains drop with their path", async () => {
+    let d = await doc();
+    const x3 = Object.entries(d.matches!).find(([, m]) => m.matchNo === "R1X3M1")!;
+    const x1 = Object.entries(d.matches!).find(([, m]) => m.matchNo === "R1X1M1")!;
+    const r = await call("POST", url("matches/bulk"), COACH, {
+      date: D1,
+      play: [
+        { date: D2, time: "8:00 AM", court: "4", matchNo: "R2GM1", round: "Gold Quarterfinal", ifWe: "win", after: x3[0] },
+        { date: D2, time: "9:00 AM", court: "3", matchNo: "R2SM1", round: "Silver Quarterfinal", ifWe: "lose", after: x3[0] },
+        { date: D2, time: "8:00 AM", court: "6", round: "Gold Semifinal", ifWe: "win", after: x1[0] }
+      ]
+    });
+    expect(r.status).toBe(200);
+    const [gold, silver, fromX1] = r.body.matches;
+    expect(gold).toMatchObject({ date: D2, n: 1 });
+    expect(silver).toMatchObject({ date: D2, n: 2 });
+    d = await doc();
+    expect(d.slots![D2]).toBe(3);
+    // 1st's crossover didn't happen (we finished 2nd), so neither does what hangs off it.
+    expect(M.dropped(d, d.matches![`${D2}-${fromX1.n}`])).toBe(true);
+    expect(M.ifText(d, gold)).toBe("If we win R1X3M1");
+    // Win the crossover: Gold stays, Silver drops.
+    await save(COACH, x3[0], { opponent: "Prolink 13", format: 3, sets: [{ us: 25, them: 18 }, { us: 25, them: 20 }] }, E);
+    d = await doc();
+    expect(M.dropped(d, d.matches![`${D2}-1`])).toBe(false);
+    expect(M.dropped(d, d.matches![`${D2}-2`])).toBe(true);
+    // A row can't wait on both a result and a finish; a day outside the tournament is refused.
+    expect((await call("POST", url("matches/bulk"), COACH, { date: D1, play: [{ ifWe: "win", after: x3[0], ifPlace: 1, afterPool: "R1P1" }] })).status).toBe(400);
+    expect((await call("POST", url("matches/bulk"), COACH, { date: D1, play: [{ date: "2026-12-20", opponent: "X" }] })).status).toBe(400);
+  });
+});
+
+describe("reading the Future table pasted from the tournament site", () => {
+  it("reads finishes, work, codes, times and courts; skips what comes before Future", () => {
+    const text = `Standings
+1st
+NGV 13 Nikki Natl
+Future
+1st
+
+R1X1M1
+
+Sat 12:30 pm
+Ct 9 A5 Sportsplex
+1st
+
+Work: NGV 13 Nikki Natl
+R1X2M1
+
+Sat 11:30 am
+Ct 7 A5 Sportsplex
+2nd
+
+A5 13-2 Tom
+plays
+R1X3M1
+
+Sat 11:30 am
+Ct 9 A5 Sportsplex
+3rd
+
+GRIT 13 Premier
+plays
+R1X2M1
+
+Sat 11:30 am
+Ct 7 A5 Sportsplex`;
+    const { lines, skipped } = M.readFuture(text);
+    expect(skipped).toEqual([]);
+    expect(lines).toEqual([
+      { place: 1, work: false, code: "R1X1M1", time: "12:30 PM", court: "9", weekday: "sat" },
+      { place: 1, work: true, code: "R1X2M1", time: "11:30 AM", court: "7", weekday: "sat" },
+      { place: 2, work: false, code: "R1X3M1", time: "11:30 AM", court: "9", weekday: "sat" },
+      { place: 3, work: false, code: "R1X2M1", time: "11:30 AM", court: "7", weekday: "sat" }
+    ]);
+    expect(M.dayOfWeek(["2026-12-12", "2026-12-13"], "sat")).toBe("2026-12-12");
+    expect(M.dayOfWeek(["2026-12-12", "2026-12-13"], "mon")).toBe("");
+  });
+});

@@ -52,10 +52,10 @@ th-matches,th-stats,th-matches>*,th-stats>*{min-width:0}
 @media (max-width:640px){
   .mt-table thead{display:none}
   .mt-table,.mt-table tbody{display:block}
-  .mt-table tr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;grid-template-areas:"n opp res" "n sets act";gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line-2)}
+  .mt-table tr{display:grid;grid-template-columns:minmax(22px,max-content) minmax(0,1fr) auto;grid-template-areas:"n opp res" "n sets act";gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line-2)}
   .mt-table td{display:block;padding:0;border:0}
   .mt-table .c-hide{display:none}
-  .mt-table .c-n{grid-area:n}
+  .mt-table .c-n{grid-area:n;font-size:12.5px;white-space:nowrap}
   .mt-table .c-opp{grid-area:opp}
   .mt-table .c-sets{grid-area:sets}
   .mt-table .c-res{grid-area:res;text-align:right}
@@ -143,3 +143,30 @@ select.mt-cell.sm{width:96px}
   .mt-edit .mt-cell.no{width:100%}
   .mt-edit tr.mt-deleted,.mt-edit tr.mt-confirm{display:block}
 }
+/* Next round: what it comes after, outcomes, and pool finish lines */
+.am-after{grid-template-columns:repeat(3,minmax(0,1fr))}
+.am-out{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.am-out.win{border-left-color:var(--ok, #2E7D32)}
+.am-out.lose{border-left-color:#C77700}
+.am-out-h{gap:10px;flex-wrap:wrap;justify-content:space-between}
+.am-lines{display:flex;flex-direction:column;gap:6px}
+.am-line{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line-2);border-radius:10px}
+.am-line-r{display:flex;gap:6px;align-items:center;min-width:0}
+.am-line .mt-seg{flex:none;width:auto;display:inline-flex}
+.am-place{flex:none;width:76px}
+.am-code{flex:1}
+.am-time{flex:none;width:104px}
+.am-court{flex:none;width:64px}
+.am-who{flex:1}
+.am-line input,.am-line select{min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:inherit;font-size:14px;background:var(--bg);color:var(--ink);min-width:0}
+.am-paste-row{justify-content:space-between;margin-top:4px}
+.am textarea{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink);resize:vertical}
+@media (max-width:640px){
+  .am-after{grid-template-columns:1fr}
+}
+/* Matches tab: where we finished a pool */
+.mt-finish{padding:12px 14px;border-left:4px solid #C77700}
+.mt-finish.done{border-left-color:var(--line)}
+.mt-finish-q{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.mt-finish-row{gap:12px;flex-wrap:wrap}
+.chip.suggest{box-shadow:inset 0 0 0 2px #C77700}
