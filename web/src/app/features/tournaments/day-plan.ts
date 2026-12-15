@@ -442,7 +442,7 @@ export class DayPlan {
   familyName(pid?: string | null) { return pid ? `${this.store.playerName(pid) || 'A'}'s family` : ''; }
   link(m: Meal) { return safeUrl(m.orderLink); }
   orderState(m: Meal) { return this.myPid ? m.orders?.[this.myPid]?.state ?? '' : ''; }
-  headOf(m: Meal) { return m.headcount ?? this.head().total; }
+  headOf(m: Meal) { return m.headcount ?? (m.day ? this.store.headcount(this.event().eid, m.day).total : this.head().total); }
   estimate(m: Meal) { return isJob(m.style) ? budgetOf(this.pb().budgets, m.style) * this.headOf(m) : m.costCents ?? 0; }
   cost(m: Meal) {
     if (isJob(m.style)) return `${this.headOf(m)} × ${money(budgetOf(this.pb().budgets, m.style))} = ${money(this.estimate(m))}`;
@@ -469,14 +469,14 @@ export class DayPlan {
     const i = this.infoOf(d);
     const jobs = this.meals().filter((m) => m.day === d && isJob(m.style) && !m.stale);
     if (this.needsWaveFor(d) && !i.wave) {
-      const costOf = (w: Wave) => (this.templateFor(w, d)?.meals ?? []).filter((m) => isJob(m.style)).reduce((s, m) => s + budgetOf(this.pb().budgets, m.style) * this.head().total, 0);
+      const costOf = (w: Wave) => (this.templateFor(w, d)?.meals ?? []).filter((m) => isJob(m.style)).reduce((s, m) => s + budgetOf(this.pb().budgets, m.style) * this.store.headcount(this.event().eid, d).total, 0);
       const lo = Math.min(costOf('am'), costOf('pm')), hi = Math.max(costOf('am'), costOf('pm'));
       return { day: d, text: 'wave not posted', amount: lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`, range: true, lo, hi };
     }
     if (!this.saved()[d] && !jobs.length) {
       // Not set up yet (an arrival day): what the plan would cost.
       const planned = (this.templateFor(i.wave, d)?.meals ?? []).filter((m) => isJob(m.style));
-      const c = planned.reduce((s, m) => s + budgetOf(this.pb().budgets, m.style) * this.head().total, 0);
+      const c = planned.reduce((s, m) => s + budgetOf(this.pb().budgets, m.style) * this.store.headcount(this.event().eid, d).total, 0);
       if (planned.length) return { day: d, text: planned.map((m) => `${m.meal.toLowerCase()} ${STYLE_SHORT[m.style].toLowerCase()}${m.optional ? ' (optional)' : ''}`).join(', '), amount: money(c), range: false, lo: c, hi: c };
     }
     const sum = jobs.reduce((s, m) => s + this.estimate(m), 0);

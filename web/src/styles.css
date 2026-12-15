@@ -331,6 +331,19 @@ main.narrow{max-width:480px}
 .ev .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 @media (max-width:640px){.ev{grid-template-columns:48px minmax(0,1fr)}.ev .side{grid-column:1/-1;align-items:center;flex-direction:row;flex-wrap:wrap}}
 .rsvp{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.rsvp-days{display:inline-flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.rsvp-days.split{flex-direction:column;align-items:flex-start;gap:6px}
+.rsvp-day{display:inline-flex;align-items:center;gap:8px}
+.rsvp-dn{min-width:34px;font-size:13px;font-weight:700}
+.counts.days{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left}
+.day-status{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+.av-days{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 10px}
+.av-days th,.av-days td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left}
+.av-days thead th{font-size:12px;color:var(--ink-2);font-weight:600}
+.att-scope{margin:0 0 12px}
+.gd-day{padding-bottom:8px;border-bottom:1px solid var(--line)}
+.gd-day:last-child{padding-bottom:0;border-bottom:0}
+.av-split{font-size:11px;margin-left:4px;vertical-align:1px}
 .rsvp button{appearance:none;border:0;background:var(--surface);padding:5px 10px;font-size:13px;font-weight:600;cursor:pointer;color:var(--ink-2);border-left:1px solid var(--line)}
 .rsvp button:first-child{border-left:0}
 .rsvp button[aria-pressed="true"].y{background:var(--ok);color:#fff}

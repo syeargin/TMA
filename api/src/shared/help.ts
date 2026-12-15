@@ -79,14 +79,16 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "answer-availability", role: "parent", title: "Answer In, Maybe or Out",
     summary: "Tell the coach whether your player is coming, on the schedule or straight from the reminder email.",
-    keywords: ["rsvp", "availability", "attend", "attending", "coming", "going", "absent", "miss", "yes", "no", "respond", "reply", "reminder"],
+    keywords: ["rsvp", "availability", "attend", "attending", "coming", "going", "absent", "miss", "yes", "no", "respond", "reply", "reminder", "each day", "both days", "one day", "saturday", "sunday", "split"],
     steps: [
       "Open the team's **Schedule** tab.",
       "Find the practice or event and tap **In**, **Maybe** or **Out** under your player's name. It saves right away.",
       "Changed your mind? Tap a different answer. Tap the one you chose again to clear it.",
-      "From the reminder email: tap **In**, **Maybe** or **Out** in the email, then tap the button on the page that opens to confirm. You don't need to sign in."
+      "From the reminder email: tap **In**, **Maybe** or **Out** in the email, then tap the button on the page that opens to confirm. You don't need to sign in.",
+      "A tournament over more than one day takes one answer for **Both days**. If your player can make one day but not the other, tap **Answer each day separately** and answer each day. **Same answer for both days** goes back to one answer."
     ],
     tips: [
+      "The reminder email asks once for the whole tournament. Tap **Different for each day?** in the email to answer each day on the tournament page.",
       "The counts next to each date (“8 in · 1 maybe · 2 out”) show the whole team. Tap them to see who answered.",
       "More than one player on the team? Each one has their own buttons."
     ],
@@ -353,14 +355,18 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "take-attendance", role: "staff", title: "Take practice attendance",
     summary: "Mark who came to practice. It starts from families' answers, so most of it is filled in already.",
-    keywords: ["attendance", "roll", "roll call", "present", "absent", "late", "excused", "check in", "who came"],
+    keywords: ["attendance", "roll", "roll call", "present", "absent", "late", "excused", "check in", "check-in", "who came", "tournament day", "game day"],
     steps: [
       "On the **Schedule** tab, find today's (or a past) practice and tap **Take attendance**.",
       "Each player starts from their family's answer: In shows as Present, Out as Excused.",
       "Tap to change anyone: **Present**, **Late**, **Excused** or **Absent**. Add a note if you like.",
       "Tap **Rest present** to mark everyone left as present, then save."
     ],
-    tips: ["Each player's percentage is on the **Roster** tab. Families see only their own player's."],
+    tips: [
+      "Each player's percentage is on the **Roster** tab. Families see only their own player's.",
+      "At a tournament, check in each day from the tournament's **Game day** tab: under **Who's coming**, tap **Check in** next to the day. It starts from that day's answers, the same way.",
+      "Tournament days are kept apart from the practice percentage. A team admin or coordinator can count them in it: **Team settings**, **Count tournament days in the attendance percentage**."
+    ],
     shot: { file: "take-attendance.webp", alt: "The attendance sheet with Present, Late and Excused for each player" },
     go: { label: "Open the schedule", path: "schedule" },
     feature: "attendance", places: ["schedule", "roster"], related: ["see-answers", "add-practice"]
@@ -370,7 +376,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     summary: "Send the club a PDF report or a picture of practice attendance, or export it to Excel.",
     keywords: ["attendance report", "report", "pdf", "excel", "spreadsheet", "export", "xlsx", "share attendance", "club", "percentage", "download"],
     steps: [
-      "Open **Roster**, then **Attendance**. Pick **This season** or **Last 30 days**.",
+      "Open **Roster**, then **Attendance**. Pick **This season** or **Last 30 days**. Once you've checked in at a tournament, pick **Practices**, **Tournament days** or **All** too.",
       "Tap **Share report**, then pick the **Format**: **PDF report**, **Picture** or **Excel spreadsheet**.",
       "Under **Include**, tick **Each player's dates** for every practice, and **Coaches' notes** only if the club needs them.",
       "Tap **Share…** to send it by Mail, Messages or AirDrop, or **Download** to save it. **Export to Excel** downloads the spreadsheet directly."
@@ -386,12 +392,15 @@ export const HELP_TOPICS: HelpTopic[] = [
     summary: "Check the replies for any date, and mark a player In, Maybe or Out when a parent tells you in person.",
     keywords: ["who", "answers", "no reply", "missing", "not answered", "availability", "headcount", "count", "rsvp", "remind", "nudge", "answer for"],
     steps: [
-      "On the **Schedule** tab, tap the counts next to a date (“8 in · 1 maybe · 2 out · 3 no reply”).",
+      "On the **Schedule** tab, tap the counts next to a date (“8 in · 1 maybe · 2 out · 3 no reply”). A tournament over more than one day has a line for each day.",
       "The list shows every player's answer. **No answer** means the family hasn't replied.",
       "To answer for a family, tap **In**, **Maybe** or **Out** next to their player.",
       "To nudge everyone at once, turn on the **Availability reminder** under Communications."
     ],
-    tips: ["The weekly **Staff digest** also lists who hasn't answered."],
+    tips: [
+      "The weekly **Staff digest** also lists who hasn't answered.",
+      "For a tournament, a **split** tag marks families who answered each day separately. The tournament's **Game day** tab lists who's out and who hasn't answered, day by day."
+    ],
     shot: { file: "see-answers.webp", alt: "A date's availability list showing each player's answer" },
     go: { label: "Open the schedule", path: "schedule" },
     places: ["schedule", "home"], related: ["answer-availability", "communications"]
@@ -458,7 +467,8 @@ export const HELP_TOPICS: HelpTopic[] = [
       "To send a group its jobs for the group chat, tap **Share…** at the top of the tournament (see **Send a ref group its jobs**)."
     ],
     tips: [
-      "Families see their own jobs in the tournament packet email before the tournament."
+      "Families see their own jobs in the tournament packet email before the tournament.",
+      "Players who answered **Out** for a day get no jobs when jobs are filled that day. If someone with jobs says they're out later, the match shows a warning: tap **Rotate again**."
     ],
     shot: { file: "ref-jobs.webp", alt: "A tournament's ref jobs with Fill by rotation" },
     go: { label: "Open tournaments", path: "tournaments" },

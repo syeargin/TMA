@@ -58,7 +58,8 @@ describe('attendance reports', () => {
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({ providers: [{ provide: MeService, useValue: { label: () => 'Coach Kim' } }, { provide: TeamStore, useValue: {
         teamId: signal('t13'), you: () => ({ roles }), players: () => [], items: () => [], settings: () => ({}), club: () => null, teamName: () => '13 Navy',
-        attendanceSummary: () => ({ players: [], taken: 1, teamRate: 90, attended: 9, counted: 10 }), attendanceOf: () => undefined, attendanceFor: signal(null)
+        attendanceSummary: () => ({ players: [], taken: 1, teamRate: 90, attended: 9, counted: 10 }), attendanceOf: () => undefined, attendanceFor: signal(null),
+        attendance: () => [], defaultScope: () => 'practices', tournamentDayKeys: () => new Set<string>()
       } }] });
       const f = TestBed.createComponent(AttendanceSummary);
       f.detectChanges();

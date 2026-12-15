@@ -43,7 +43,9 @@ const settingsSchema = z.object({
   /** Practice uniform colors offered when adding a practice. Left out = keep what's saved. */
   practiceColors: z.array(str(40).min(1)).max(20).optional(),
   /** Practice attendance: do excused absences lower the percentage? Left out = keep what's saved (default yes). */
-  attendanceExcusedCounts: z.boolean().optional()
+  attendanceExcusedCounts: z.boolean().optional(),
+  /** Do tournament days (check-in on game day) count in the attendance percentage? Left out = keep what's saved (default no). */
+  attendanceTournamentDays: z.boolean().optional()
 });
 
 /** Every feature can be listed; true = on. Features left out keep their saved setting. */

@@ -23,7 +23,7 @@ function fake(roles: string[]) {
   const store = {
     teamId: signal('t13'), teamName: () => 'Test 13', club: () => null, readOnly: () => false, has: () => true,
     can: (p: string) => (p === 'scores' && roles.includes('coach')) || (p === 'refjobs' && (roles.includes('coach') || roles.includes('refs'))),
-    you: () => ({ sub: 'u', roles, pid: 'p1' }), matches: () => ({ wc: doc }), tournaments: () => [wc],
+    you: () => ({ sub: 'u', roles, pid: 'p1' }), matches: () => ({ wc: doc }), tournaments: () => [wc], rsvpOn: () => '',
     canScore: () => roles.includes('coach'), authorName: () => '', members: () => [],
     players: () => [{ pid: 'p1', first: 'Ava' }, { pid: 'p2', first: 'Bea', refTeam: 'B' }],
     playerName: (pid: string) => (pid === 'p1' ? 'Ava' : 'Bea'), travelOf: () => null, refjobs: () => ({}),

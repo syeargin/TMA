@@ -6,11 +6,11 @@ import type { TeamEvent } from '../../core/models';
 import { TeamStore } from '../../core/team-store';
 import { duties } from '../../core/tournament';
 import { EventForm } from '../schedule/event-form';
-import { RsvpStatus } from '../schedule/rsvp';
+import { RsvpDayStatus, RsvpStatus } from '../schedule/rsvp';
 
 @Component({
   selector: 'th-tournaments',
-  imports: [RouterLink, NgTemplateOutlet, EventForm, RsvpStatus],
+  imports: [RouterLink, NgTemplateOutlet, EventForm, RsvpDayStatus, RsvpStatus],
   template: `
     <div class="sec-h">
       <div>
@@ -40,7 +40,10 @@ import { RsvpStatus } from '../schedule/rsvp';
           @if (e.division) { <span class="pill p-mute">{{ e.division }}</span> }
           @for (d of duties(e); track d.label) { @if (d.pid !== 'na') { <span>{{ d.label }}: <b>{{ store.playerName(d.pid) }}</b></span> } }
           @if (e.travel && store.has('travel')) { <span>{{ travelPlans(e) }}/{{ store.players().length }} travel plans</span> }
-          @if (store.myPid()) { <th-status [value]="store.rsvp(store.myPid(), e.eid)" [showNone]="false" /> }
+          @if (store.myPid()) {
+            @if (store.isSplit(store.myPid(), e.eid, store.answerDays({ kind: 'tournament', date: e.date, end: e.endDate || e.date }))) { <th-day-status [item]="{ key: e.eid, kind: 'tournament', date: e.date, end: e.endDate || e.date }" [pid]="store.myPid()" /> }
+            @else { <th-status [value]="store.rsvp(store.myPid(), e.eid)" [showNone]="false" /> }
+          }
         </div>
       </a>
     </ng-template>

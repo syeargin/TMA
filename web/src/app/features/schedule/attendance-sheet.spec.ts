@@ -26,6 +26,7 @@ function fakeStore(records: AttendanceRecord[], opts: { rsvp?: Record<string, st
     settings: () => ({ attendanceExcusedCounts: opts.excusedCounts }),
     rsvp: (pid: string) => opts.rsvp?.[pid] ?? '',
     attendanceOf: (key: string) => records.find((r) => r.key === key),
+    attendance: () => records, defaultScope: () => 'practices', tournamentDayKeys: () => new Set<string>(),
     attendanceSummary: (from?: string, to?: string) => summarize(records, players.map((p) => p.pid), { practices: keys, excusedCount: opts.excusedCounts !== false, from, to }),
     has: () => true,
     myPid: () => opts.myPid ?? '',

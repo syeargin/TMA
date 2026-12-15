@@ -139,6 +139,8 @@ export interface Settings {
   teamFeatures?: FeatureMap;
   /** Practice attendance: excused absences lower the percentage unless this is false. */
   attendanceExcusedCounts?: boolean;
+  /** Tournament days (check-in on game day) count in the attendance percentage. Off unless turned on. */
+  attendanceTournamentDays?: boolean;
   dues?: { amountCents?: number; due?: string; label?: string };
   budget?: { costPerMealCents?: number; mealsPerDay?: number; people?: number; families?: number };
   [key: string]: unknown;

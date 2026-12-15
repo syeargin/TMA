@@ -11,6 +11,7 @@ import { annIsUp } from "../announcements.js";
 import { effectiveFeatures, isOn, type Feature, type FeatureMap } from "../../shared/features.js";
 import { can, type Permission } from "../../shared/permissions.js";
 import { addDays, between, buildItems, shortDate, takesRsvp, type Item } from "./schedule.js";
+import { answeredAny } from "../../shared/attendance.js";
 import type { MatchDoc } from "../../shared/matches.js";
 import { firstMatch, refJobs, resultOf } from "./tournament.js";
 
@@ -121,7 +122,7 @@ export function weeklyContent(t: Team, m: Member, sendDate: string): WeeklyConte
   const pid = m.roles.includes("parent") ? m.pid : "";
   const player = t.players.find((p) => p.pid === pid);
   const rsvp = (pid ? (t.family[pid]?.rsvp as Record<string, unknown> | undefined) : undefined) ?? {};
-  const needs = pid ? week.filter((i) => takesRsvp(i) && !i.cancelled && !rsvp[i.key]).map((i) => ({ date: shortDate(i.date), title: i.title, time: i.time })) : [];
+  const needs = pid ? week.filter((i) => takesRsvp(i) && !i.cancelled && !answeredAny(rsvp as Record<string, { v?: string }>, i.key)).map((i) => ({ date: shortDate(i.date), title: i.title, time: i.time })) : [];
   const eventTitle = (eid: string) => str(t.events.find((e) => e.eid === eid)?.title);
   const weekEids = new Set(week.map((i) => i.eid).filter(Boolean));
   const meals = pid && has(t, "meals")
@@ -175,7 +176,7 @@ export type StaffContent = {
 export function staffContent(t: Team, m: Member, sendDate: string): StaffContent {
   const w = weekOf(sendDate);
   const week = between(t.items, w.from, w.to).filter((i) => !i.cancelled);
-  const answered = (pid: string, key: string) => !!(t.family[pid]?.rsvp as Record<string, unknown> | undefined)?.[key];
+  const answered = (pid: string, key: string) => answeredAny(t.family[pid]?.rsvp as Record<string, { v?: string }> | undefined, key);
   const out: StaffContent = { week: weekLabel(w), unanswered: null, openMeals: null, travelMissing: null, dues: null, tasks: null };
   if (allowed(m, "attendance")) {
     out.unanswered = week.filter(takesRsvp).map((i) => ({
