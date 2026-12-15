@@ -4,6 +4,9 @@ import { TeamStore } from '../../core/team-store';
 import { ToastService } from '../../core/toast.service';
 import { duties, safeUrl, shortUrl } from '../../core/tournament';
 import { MapLink } from '../../shared/map-link';
+import { dayKey } from '@shared/attendance';
+import { tournamentDays } from '@shared/matches';
+import { fmt } from '../../core/dates';
 
 interface Row { label: string; text?: string; link?: string; copy?: string; note?: string; map?: boolean }
 
@@ -39,6 +42,28 @@ interface Row { label: string; text?: string; link?: string; copy?: string; note
         </div>
       </section>
       <div class="stack">
+        @if (dayRows().length) {
+          <section class="card" aria-label="Who's coming each day">
+            <div class="card-h"><h3>Who's coming</h3></div>
+            <div class="card-b stack" style="gap:10px">
+              @for (d of dayRows(); track d.date) {
+                <div class="gd-day">
+                  <div class="row" style="gap:8px">
+                    <b>{{ d.label }}</b>
+                    <span class="small"><span class="tn">{{ d.c.yes }}</span> in · <span class="tn">{{ d.c.maybe }}</span> maybe · <span class="tn">{{ d.c.no }}</span> out@if (d.c.none) { · <span class="tn">{{ d.c.none }}</span> no reply }</span>
+                    <span class="spacer"></span>
+                    @if (d.checkIn) {
+                      <button class="btn sm" [class.primary]="!d.taken" type="button" (click)="checkIn(d.date)">{{ d.taken ? 'Check-in (' + d.taken + ')' : 'Check in' }}</button>
+                    }
+                  </div>
+                  @if (staff() && (d.out.length || d.none.length)) {
+                    <div class="small muted">@if (d.out.length) { Out: {{ d.out.join(', ') }} }@if (d.out.length && d.none.length) { · }@if (d.none.length) { No reply: {{ d.none.join(', ') }} }</div>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+        }
         <section class="card">
           <div class="card-h"><h3>What to bring</h3></div>
           <div class="card-b">
@@ -95,6 +120,25 @@ export class GameDay {
       { label: 'Notes', text: e.notes }
     ];
   });
+
+  /** Each day's answers, and check-in from the morning of the day on. */
+  readonly staff = computed(() => this.store.can('attendance'));
+  readonly dayRows = computed(() => {
+    const e = this.event();
+    if (!this.store.players().length) return [];
+    return tournamentDays(e.date, e.endDate).map((d) => {
+      const answer = (pid: string) => this.store.rsvpOn(pid, e.eid, d);
+      const marks = this.store.attendanceOf(dayKey(e.eid, d))?.marks ?? {};
+      const taken = Object.keys(marks).length;
+      return {
+        date: d, label: fmt(d, { weekday: 'short', month: 'short', day: 'numeric' }), c: this.store.dayCounts(e.eid, d),
+        out: this.store.players().filter((p) => answer(p.pid) === 'no').map((p) => p.first),
+        none: this.store.players().filter((p) => !answer(p.pid)).map((p) => p.first),
+        checkIn: this.store.canCheckIn(e.eid, d), taken: taken ? `${taken} marked` : ''
+      };
+    });
+  });
+  checkIn(date: string) { const it = this.store.tournamentDay(this.event().eid, date); if (it) this.store.attendanceFor.set(it); }
 
   async copy(text: string) {
     try { await navigator.clipboard.writeText(text); this.toast.show('Copied'); }

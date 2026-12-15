@@ -39,6 +39,9 @@ import { Sheet } from '../../shared/sheet';
               } @else { <span class="pill p-mute">{{ groupLabel(w.group) }}</span> }
             </div>
             <div class="card-b">
+              @if (outWithJobs(w); as gone) { @if (gone.length) {
+                <p class="hint warn" role="status"><b>{{ gone.join(', ') }} {{ gone.length === 1 ? 'is' : 'are' }} out {{ fmt(w.date, { weekday: 'long' }) }}</b> but {{ gone.length === 1 ? 'has' : 'have' }} jobs here.@if (edit) { Tap <b>Rotate again</b> to fill the jobs without {{ gone.length === 1 ? 'them' : 'them' }}. }</p>
+              } }
               @if (duty(w).length) {
                 <div class="tw">
                   <table>
@@ -46,7 +49,7 @@ import { Sheet } from '../../shared/sheet';
                     <tbody>
                       @for (p of duty(w); track p.pid) {
                         <tr [class.mine]="p.pid === store.you().pid">
-                          <td class="sticky-col"><b>{{ p.first }}</b>@if (p.jersey) { <span class="muted tn"> #{{ p.jersey }}</span> }</td>
+                          <td class="sticky-col"><b>{{ p.first }}</b>@if (p.jersey) { <span class="muted tn"> #{{ p.jersey }}</span> }@if (isOut(w, p.pid)) { <span class="pill p-bad">Out</span> }</td>
                           @for (s of sets; track s) {
                             <td>
                               @if (edit) {
@@ -157,6 +160,11 @@ export class RefJobs {
     jobs[pid] = { ...(jobs[pid] ?? {}), [s]: v || undefined };
     if (!v) delete jobs[pid][s];
     void this.store.saveWorkJobs(this.event().eid, w.id, { jobs });
+  }
+  /** Players who answered Out for this match's day. */
+  isOut(w: WorkMatch, pid: string) { return this.store.rsvpOn(pid, this.event().eid, w.date) === 'no'; }
+  outWithJobs(w: WorkMatch) {
+    return this.duty(w).filter((p) => this.isOut(w, p.pid) && Object.values(w.jobs?.[p.pid] ?? {}).some((j) => j && j !== 'Off')).map((p) => p.first);
   }
   rotate(w: WorkMatch) { void this.store.saveWorkJobs(this.event().eid, w.id, { rotate: true }, 'Jobs rotated'); }
 

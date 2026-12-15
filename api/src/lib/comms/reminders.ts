@@ -7,6 +7,7 @@ import { isOn } from "../../shared/features.js";
 import type { effective } from "../../shared/messages.js";
 import { duesOwed, has, isStaff, money, playerShort, str, type Member, type Team } from "./content.js";
 import { addDays, shortDate, takesRsvp, type Item } from "./schedule.js";
+import { answeredAny } from "../../shared/attendance.js";
 import { signAnswer } from "./tokens.js";
 import { firstMatch, matchDays, refJobs, type MatchDay } from "./tournament.js";
 
@@ -109,7 +110,9 @@ export function packetContent(t: Team, m: Member, eid: string, fields: Record<st
 
 export type AvailabilityContent = {
   playerFirst: string;
-  items: { date: string; title: string; time: string; location: string; links: { yes: string; maybe: string; no: string } }[];
+  items: { date: string; title: string; time: string; location: string; links: { yes: string; maybe: string; no: string };
+    /** Multi-day tournaments: the answer covers every day, from `date` to this; the page to answer each day on its own. */
+    through?: string; eachDay?: string }[];
 };
 
 /** The dates this family hasn't answered, each with signed In / Maybe / Out links. Empty when they've answered everything. */
@@ -117,13 +120,17 @@ export async function availabilityContent(t: Team, m: Member, itemKeys: string[]
   const pid = m.pid;
   const rsvp = (t.family[pid]?.rsvp as Row | undefined) ?? {};
   const player = t.players.find((p) => p.pid === pid);
-  const items = t.items.filter((i) => itemKeys.includes(i.key) && !rsvp[i.key]);
+  const items = t.items.filter((i) => itemKeys.includes(i.key) && !answeredAny(rsvp as Record<string, { v?: string }>, i.key));
   const out: AvailabilityContent = { playerFirst: str(player?.first), items: [] };
   for (const i of items) {
     // Works until the end of the day after the event (UTC), then the link says it's too late.
     const exp = Math.floor(Date.parse(`${addDays(i.end, 2)}T00:00:00Z`) / 1000);
     const link = async (v: "yes" | "maybe" | "no") => `${siteUrl}/answer#t=${await signAnswer({ sub: m.sub, teamId: t.teamId, pid, key: i.key, v, exp })}`;
-    out.items.push({ date: shortDate(i.date), title: i.title, time: i.time, location: i.location, links: { yes: await link("yes"), maybe: await link("maybe"), no: await link("no") } });
+    const multi = i.kind === "tournament" && i.end > i.date && !!i.eid;
+    out.items.push({
+      date: shortDate(i.date), title: i.title, time: i.time, location: i.location, links: { yes: await link("yes"), maybe: await link("maybe"), no: await link("no") },
+      ...(multi ? { through: shortDate(i.end), eachDay: `/tournaments/${encodeURIComponent(i.eid!)}` } : {})
+    });
   }
   return out;
 }

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { MARK_LETTERS, MARK_LABELS, type Mark, type PlayerSummary } from '@shared/attendance';
 import { addDays, fmt, today } from '../../core/dates';
 import type { Player } from '../../core/models';
-import { TeamStore } from '../../core/team-store';
+import { TeamStore, type AttendanceScope } from '../../core/team-store';
 import { AttendanceShare, type ReportFormat } from './attendance-share';
 
 type Range = 'season' | '30d' | 'month';
@@ -37,12 +37,20 @@ const LOW = 75;
       <th-attendance-share [open]="reportOpen()" [start]="reportFormat()" [from]="from()" [to]="to()" [rangeLabel]="rangeName()" (closed)="reportOpen.set(false)" />
     }
 
+    @if (hasTournamentDays()) {
+      <nav class="chips att-scope" aria-label="What to count">
+        <button class="chip" type="button" [attr.aria-pressed]="scope() === 'practices'" (click)="scopePick.set('practices')">Practices</button>
+        <button class="chip" type="button" [attr.aria-pressed]="scope() === 'tournaments'" (click)="scopePick.set('tournaments')">Tournament days</button>
+        <button class="chip" type="button" [attr.aria-pressed]="scope() === 'all'" (click)="scopePick.set('all')">All</button>
+      </nav>
+    }
+
     <div class="health-tiles">
       <div class="card health-tile"><div class="small muted">Team attendance</div>
         @if (summary().teamRate !== null) { <div class="health-big">{{ summary().teamRate }}% <span>{{ summary().attended }} of {{ summary().counted }}</span></div> } @else { <div class="health-big">–</div> }
-        <div class="small muted">present or late, out of practices taken</div></div>
-      <div class="card health-tile"><div class="small muted">Practices taken</div><div class="health-big">{{ summary().taken }} <span>of {{ held() }} held</span></div>
-        <div class="small muted">@if (cancelled()) { {{ cancelled() }} cancelled {{ cancelled() === 1 ? "doesn't" : "don't" }} count } @else { cancelled practices don't count }</div></div>
+        <div class="small muted">present or late, out of {{ noun() }} taken</div></div>
+      <div class="card health-tile"><div class="small muted">{{ nounCap() }} taken</div><div class="health-big">{{ summary().taken }} <span>of {{ held() }} held</span></div>
+        <div class="small muted">@if (cancelled()) { {{ cancelled() }} cancelled {{ cancelled() === 1 ? "doesn't" : "don't" }} count } @else { cancelled {{ scope() === 'tournaments' ? 'tournaments' : 'practices' }} don't count }</div></div>
       <div class="card health-tile"><div class="small muted">Below {{ low }}%</div><div class="health-big">{{ lowCount() }} <span>{{ lowCount() === 1 ? 'player' : 'players' }}</span></div><div class="small muted">worth a word with the family</div></div>
     </div>
 
@@ -62,13 +70,14 @@ const LOW = 75;
         @if (summary().taken) {
           <div class="table-wrap">
             <table class="imp-table att-table">
-              <thead><tr><th scope="col">Player</th><th scope="col">Attended</th><th scope="col" class="num">Present</th><th scope="col" class="num">Late</th><th scope="col" class="num">Excused</th><th scope="col" class="num">Absent</th><th scope="col">Last 8 practices</th></tr></thead>
+              <thead><tr><th scope="col">Player</th><th scope="col">Attended</th><th scope="col" class="num">Present</th><th scope="col" class="num">Late</th><th scope="col" class="num">Excused</th><th scope="col" class="num">Absent</th>@if (scope() === 'practices' && hasTournamentDays()) { <th scope="col">Tournament days</th> }<th scope="col">Last 8 {{ scope() === 'practices' ? 'practices' : 'dates' }}</th></tr></thead>
               <tbody>
                 @for (r of rows(); track r.s.pid) {
                   <tr>
                     <th scope="row">{{ name(r.p) }}@if (r.s.rate !== null && r.s.rate < low) { <span class="pill p-warn" style="margin-left:6px">Below {{ low }}%</span> }</th>
                     <td>@if (r.s.rate !== null) { <span class="limit-bar att-bar" [class.full]="r.s.rate < low" aria-hidden="true"><span [style.width.%]="r.s.rate"></span></span><b>{{ r.s.rate }}%</b><span class="small muted"> · {{ r.s.attended }} of {{ r.s.counted }}</span> } @else { <span class="muted small">Not marked yet</span> }</td>
                     <td class="num">{{ r.s.present }}</td><td class="num">{{ r.s.late }}</td><td class="num">{{ r.s.excused }}</td><td class="num">{{ r.s.absent }}</td>
+                    @if (scope() === 'practices' && hasTournamentDays()) { <td class="small">@if (dayTally(r.s.pid); as t) { {{ t.attended }} of {{ t.marked }} } @else { <span class="muted">–</span> }</td> }
                     <td><span class="att-dots">@for (l of r.s.last; track l.key) { <i [class]="'att-d m-' + l.s" [title]="fmt(l.date, { month: 'short', day: 'numeric' }) + ': ' + label(l.s) + (l.note ? ' (' + l.note + ')' : '')">{{ letter(l.s) }}</i> }</span></td>
                   </tr>
                 }
@@ -78,7 +87,7 @@ const LOW = 75;
         } @else {
           <div class="empty">No attendance taken @if (range() !== 'season') { in this range } yet. Open a practice on the Schedule and choose Take attendance.</div>
         }
-        <p class="small muted" style="margin:10px 0 0">Attended = present or late. {{ excusedCounts() ? 'Excused absences count as missed practice' : 'Excused absences are left out of the percentage' }}; a team admin or coordinator can change that in Team settings.</p>
+        <p class="small muted" style="margin:10px 0 0">Attended = present or late. {{ excusedCounts() ? 'Excused absences count as missed practice' : 'Excused absences are left out of the percentage' }}.@if (hasTournamentDays()) { Tournament days {{ store.defaultScope() === 'all' ? 'count in the percentage' : 'are kept apart from the practice percentage' }}. } A team admin or coordinator can change that in Team settings.</p>
       </div>
     </section>
 
@@ -116,7 +125,16 @@ export class AttendanceSummary {
     if (this.range() === 'month') return { from: `${t.slice(0, 8)}01`, to: t };
     return { from: undefined, to: undefined };
   });
-  readonly summary = computed(() => { const b = this.bounds(); return this.store.attendanceSummary(b.from, b.to); });
+  /** Practices, tournament days (check-in on game day) or both: starts at what the team counts by default. */
+  readonly scopePick = signal<AttendanceScope | null>(null);
+  readonly scope = computed<AttendanceScope>(() => this.scopePick() ?? this.store.defaultScope());
+  readonly hasTournamentDays = computed(() => this.store.attendance().some((r) => this.store.tournamentDayKeys().has(r.key) && Object.keys(r.marks ?? {}).length));
+  readonly noun = computed(() => (this.scope() === 'practices' ? 'practices' : this.scope() === 'tournaments' ? 'tournament days' : 'practices and tournament days'));
+  readonly nounCap = computed(() => this.noun()[0].toUpperCase() + this.noun().slice(1));
+  readonly summary = computed(() => { const b = this.bounds(); return this.store.attendanceSummary(b.from, b.to, this.scope()); });
+  /** Tournament days next to the practice percentage: "5 of 6". */
+  private readonly days = computed(() => { const b = this.bounds(); return new Map(this.store.attendanceSummary(b.from, b.to, 'tournaments').players.map((p) => [p.pid, p])); });
+  dayTally(pid: string) { const d = this.days().get(pid); return d && d.marked ? d : null; }
   readonly from = computed(() => this.bounds().from);
   readonly to = computed(() => this.bounds().to);
   readonly rangeName = computed(() => (this.range() === 'season' ? 'Season to date' : this.range() === '30d' ? 'Last 30 days' : this.monthName));
@@ -131,7 +149,15 @@ export class AttendanceSummary {
     const b = this.bounds(), t = today();
     return this.store.items().filter((i) => i.kind === 'practice' && i.date <= t && (!b.from || i.date >= b.from));
   });
-  readonly held = computed(() => this.pastPractices().filter((i) => !i.cancelled).length);
+  /** Tournament days held so far in the range (each day of a tournament that wasn't cancelled). */
+  private readonly pastDays = computed(() => {
+    const b = this.bounds(), t = today();
+    return [...this.store.tournamentDayKeys()].filter((k) => { const d = k.slice(-10); return d <= t && (!b.from || d >= b.from); }).length;
+  });
+  readonly held = computed(() => {
+    const practices = this.pastPractices().filter((i) => !i.cancelled).length;
+    return this.scope() === 'practices' ? practices : this.scope() === 'tournaments' ? this.pastDays() : practices + this.pastDays();
+  });
   readonly cancelled = computed(() => this.pastPractices().filter((i) => i.cancelled).length);
   /** Practices before today with nobody marked, newest first. */
   readonly notTaken = computed(() => this.pastPractices()

@@ -10,6 +10,7 @@ import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
+import { dayAnswer } from "../../shared/attendance.js";
 import { MATCH_ID, MAX_SLOTS, REF_JOBS, matchId, matchProblem, minutesOfDay, nextGroup, onDuty, poolKey, poolPaths, rotateJobs, slotsFor, suggestedResult, tournamentDays, workList, type Match, type MatchDoc, type RefAssign, type WorkGroup, type WorkMatch } from "../../shared/matches.js";
 import { loadAccess, type TeamAccess } from "../context.js";
 import { badRequest, conflict, forbidden, json, notFound, parseBody } from "../http.js";
@@ -91,10 +92,16 @@ async function roster(teamId: string) {
     .sort((a, b) => a.order - b.order || a.first.localeCompare(b.first));
 }
 
-/** Jobs for the players on duty, rotated on from the group's earlier work matches. */
-function jobsFor(players: { pid: string; refTeam?: string }[], group: WorkGroup, doc: MatchDoc | undefined, id: string): RefAssign {
+/** Jobs for the players on duty, rotated on from the group's earlier work matches. Players out that day get none. */
+function jobsFor(players: { pid: string; refTeam?: string }[], group: WorkGroup, doc: MatchDoc | undefined, id: string, out?: Set<string>): RefAssign {
   const earlier = workList(doc).filter((w) => w.group === group && w.id !== id).length;
-  return rotateJobs(onDuty(players, group).map((p) => p.pid), earlier);
+  return rotateJobs(onDuty(players, group).map((p) => p.pid).filter((pid) => !out?.has(pid)), earlier);
+}
+
+/** Who answered Out for a day of the tournament (that day's own answer, else the whole tournament's). */
+async function outOn(teamId: string, eid: string): Promise<(date: string) => Set<string>> {
+  const fams = await queryAll({ KeyConditionExpression: "PK = :p AND begins_with(SK, :s)", ExpressionAttributeValues: { ":p": `TEAM#${teamId}`, ":s": "FAMILY#" }, ProjectionExpression: "SK, rsvp" });
+  return (date) => new Set(fams.filter((f) => dayAnswer(f.rsvp as Record<string, { v?: string }> | undefined, eid, date) === "no").map((f) => String(f.SK).slice(7)));
 }
 
 export function matchRoutes(r: Router) {
@@ -126,7 +133,7 @@ export function matchRoutes(r: Router) {
       id: wid, date: b.date, teams: b.teams, group, auto, ...(old?.shift ? { shift: old.shift } : {}),
       ...(b.time ? { time: b.time } : {}), ...(b.court ? { court: b.court } : {}), ...(b.matchNo ? { matchNo: b.matchNo } : {}),
       ...plannedOf({ ...old, pool: b.pool === undefined ? old?.pool : b.pool }),
-      jobs: old && old.group === group && old.jobs ? old.jobs : jobsFor(players, group, doc, wid),
+      jobs: old && old.group === group && old.jobs ? old.jobs : jobsFor(players, group, doc, wid, (await outOn(a.teamId, eid))(b.date)),
       updatedAt: now(), updatedBy: caller.sub
     };
     await ensure(a.teamId, eid);
@@ -168,7 +175,8 @@ export function matchRoutes(r: Router) {
     const b = parseBody(z.union([z.object({ rotate: z.literal(true) }).strict(), jobsSchema]), body);
     if ("rotate" in b) {
       // Shift one place from what it is now, so "Rotate again" always changes something.
-      const players = onDuty(await roster(a.teamId), w.group).map((p) => p.pid);
+      const out = (await outOn(a.teamId, eid))(w.date);
+      const players = onDuty(await roster(a.teamId), w.group).map((p) => p.pid).filter((pid) => !out.has(pid));
       w.shift = (w.shift ?? 0) + 1;
       jobs = rotateJobs(players, workList(doc).filter((x) => x.group === w.group && x.id !== wid).length + w.shift);
     } else {
@@ -220,12 +228,13 @@ export function matchRoutes(r: Router) {
     if (Object.keys(doc.work ?? {}).length + b.work.length > 40) throw badRequest("That's a lot of work matches. Remove some first.");
     const players = b.work.length ? await roster(a.teamId) : [];
     const hasB = players.some((p) => p.refTeam === "B");
+    const outs = b.work.length ? await outOn(a.teamId, eid) : () => new Set<string>();
     const running: MatchDoc = { ...doc, work: { ...(doc.work ?? {}) } };
     const works: WorkMatch[] = b.work.map((w) => {
       if (!w.teams[0] && !w.teams[1] && !w.round && !w.ifWe) throw badRequest("Enter the teams playing (or at least one).");
       const id = newId("w");
       const group = nextGroup(running, hasB, id);
-      const x: WorkMatch = { id, date: dayOf(w), teams: w.teams, group, auto: true, ...(w.time ? { time: w.time } : {}), ...(w.court ? { court: w.court } : {}), ...(w.matchNo ? { matchNo: w.matchNo } : {}), ...plannedOf({ ...w, after: link(w.after) }), jobs: jobsFor(players, group, running, id), ...stamp };
+      const x: WorkMatch = { id, date: dayOf(w), teams: w.teams, group, auto: true, ...(w.time ? { time: w.time } : {}), ...(w.court ? { court: w.court } : {}), ...(w.matchNo ? { matchNo: w.matchNo } : {}), ...plannedOf({ ...w, after: link(w.after) }), jobs: jobsFor(players, group, running, id, outs(dayOf(w))), ...stamp };
       running.work![id] = x;
       return x;
     });

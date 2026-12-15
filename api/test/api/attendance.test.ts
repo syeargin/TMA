@@ -34,6 +34,7 @@ beforeAll(async () => {
   await put({ ...keys.event(T, "pr1"), type: "Event", eid: "pr1", kind: "practice", title: "Practice", date: "2026-10-06", time: "6:00 PM",
     repeat: { every: 1, days: [2], until: "2030-06-30" }, cancelled: ["2026-10-20"] });
   await put({ ...keys.event(T, "t1"), type: "Event", eid: "t1", kind: "tournament", title: "Fall Classic", date: "2026-10-10" });
+  await put({ ...keys.event(T, "e1"), type: "Event", eid: "e1", kind: "event", title: "Team dinner", date: "2026-10-09" });
   for (const [pid, first] of [["p1", "Maya"], ["p2", "Ella"], ["p3", "Ava"]]) await put({ ...keys.player(T, pid), type: "Player", first, last: "X" });
   await member(COACH, ["coach"]); await member(COACH2, ["coach"]); await member(JO, ["parent"], "p1"); await member(FOOD, ["food"]);
 });
@@ -42,7 +43,7 @@ describe("taking attendance", () => {
   it("is for coaches, coordinators and admins, on practices that have happened", async () => {
     expect((await take(JO, P1, { p1: { s: "present" } })).status).toBe(403);
     expect((await take(FOOD, P1, { p1: { s: "present" } })).status).toBe(403);
-    expect((await take(COACH, "t1", { p1: { s: "present" } })).body.message).toMatch(/Only practices/);
+    expect((await take(COACH, "e1", { p1: { s: "present" } })).body.message).toMatch(/practice or tournament day/);
     expect((await take(COACH, P3, { p1: { s: "present" } })).body.message).toMatch(/cancelled/);
     expect((await take(COACH, `pr1-${tuesdayAfterToday()}`, { p1: { s: "present" } })).body.message).toMatch(/day of the practice/);
     expect((await take(COACH, P1, { p9: { s: "present" } })).body.message).toMatch(/aren't on this team/);

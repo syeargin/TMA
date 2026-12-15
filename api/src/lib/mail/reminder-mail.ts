@@ -98,7 +98,9 @@ export function availability(d: AvailabilityData): Rendered {
       answerButton(i.links.yes, "In", "#DFF2E8", "#105C3A", "#17744A") +
       answerButton(i.links.maybe, "Maybe", "#FAEFD6", "#6E4704", "#8F5C05") +
       answerButton(i.links.no, "Out", "#FDE7E4", "#8E1C13", "#B42318") +
-      `</tr></table></div>`);
+      `</tr></table>` +
+      (i.through && i.eachDay ? `<div style="font-family:${FONT};font-size:13.5px;color:${MUTED};margin-top:10px">One answer for every day, ${esc(i.date)} – ${esc(i.through)}. <a href="${esc(teamUrl(d) + i.eachDay)}" style="color:#15294D">Different for each day?</a></div>` : "") +
+      `</div>`);
   }
   parts.push(p(`You can change it any time, or add a note, on the <a href="${esc(teamUrl(d))}/schedule" style="color:#15294D">schedule</a>.`, true));
   const first = c.items[0];
@@ -109,7 +111,7 @@ export function availability(d: AvailabilityData): Rendered {
   });
   const text = [
     `Can ${who} make it?`, "",
-    ...c.items.flatMap((i) => [`${i.date} · ${i.title}${i.time ? ` (${i.time})` : ""}`, `  In: ${i.links.yes}`, `  Maybe: ${i.links.maybe}`, `  Out: ${i.links.no}`, ""]),
+    ...c.items.flatMap((i) => [`${i.date} · ${i.title}${i.time ? ` (${i.time})` : ""}`, ...(i.through ? [`  (One answer for every day, ${i.date} – ${i.through})`] : []), `  In: ${i.links.yes}`, `  Maybe: ${i.links.maybe}`, `  Out: ${i.links.no}`, ...(i.through && i.eachDay ? [`  Different for each day? ${teamUrl(d)}${i.eachDay}`] : []), ""]),
     `Schedule: ${teamUrl(d)}/schedule`, ...textFooter(d, "availability reminders")
   ].join("\n") + "\n";
   const subject = c.items.length === 1 ? `Can ${who} make ${first!.title.toLowerCase().startsWith("practice") ? first!.date.split(",")[0] + "'s practice" : first!.title}?` : `Can ${who} make it? ${c.items.length} dates to answer`;

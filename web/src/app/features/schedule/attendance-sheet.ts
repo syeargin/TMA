@@ -15,7 +15,7 @@ type Draft = Record<string, { s?: Mark; note: string }>;
   selector: 'th-attendance-sheet',
   imports: [Sheet],
   template: `
-    <th-sheet heading="Attendance" [open]="!!store.attendanceFor()" (closed)="store.attendanceFor.set(null)">
+    <th-sheet [heading]="isDay() ? 'Check in' : 'Attendance'" [open]="!!store.attendanceFor()" (closed)="store.attendanceFor.set(null)">
       @if (store.attendanceFor(); as it) {
         <p class="muted small" style="margin:0 0 8px">{{ when() }}</p>
         <div class="att-bar small" role="status">
@@ -31,7 +31,7 @@ type Draft = Record<string, { s?: Mark; note: string }>;
             @if (draft()[p.pid]; as d) {
             <li class="att-row" [class.unmarked]="!d.s">
               <div class="att-name"><b>@if (p.jersey) {#{{ p.jersey }} }{{ p.first }} {{ p.last }}</b>
-                @switch (store.rsvp(p.pid, it.key)) {
+                @switch (answer(p.pid)) {
                   @case ('yes') { <span class="pill p-ok">Said In</span> }
                   @case ('no') { <span class="pill p-bad">Said Out</span> }
                   @case ('maybe') { <span class="pill p-warn">Said Maybe</span> }
@@ -54,7 +54,7 @@ type Draft = Record<string, { s?: Mark; note: string }>;
         </ul>
         <div class="att-save">
           <button class="btn primary" type="button" (click)="save()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save attendance' }}</button>
-          @if (tally().none) { <span class="small muted">Players left unmarked don't count for this practice.</span> }
+          @if (tally().none) { <span class="small muted">Players left unmarked don't count for this {{ isDay() ? 'day' : 'practice' }}.</span> }
         </div>
       }
     </th-sheet>`
@@ -66,8 +66,17 @@ export class AttendanceSheet {
   readonly draft = signal<Draft>({});
   readonly busy = signal(false);
 
+  /** A tournament day's check-in (key `${eid}-${date}`), not a practice. */
+  readonly isDay = computed(() => this.store.attendanceFor()?.kind === 'tournament');
+  /** What the family answered: for a tournament day, that day's answer (or the whole tournament's). */
+  answer(pid: string) {
+    const it = this.store.attendanceFor();
+    if (!it) return '';
+    return it.kind === 'tournament' && it.event ? this.store.rsvpOn(pid, it.event.eid, it.date) : this.store.rsvp(pid, it.key);
+  }
   readonly when = computed(() => {
     const it = this.store.attendanceFor();
+    if (it?.kind === 'tournament') return `${it.title} · ${fmt(it.date, { weekday: 'long', month: 'long', day: 'numeric' })}`;
     return it ? `${fmt(it.date, { weekday: 'long', month: 'long', day: 'numeric' })}${it.time ? ' · ' + it.time : ''}${it.location ? ' · ' + it.location : ''}` : '';
   });
   readonly tally = computed(() => {
@@ -86,7 +95,7 @@ export class AttendanceSheet {
         const d: Draft = {};
         for (const p of this.store.players()) {
           const m = saved[p.pid];
-          d[p.pid] = m ? { s: m.s, note: m.note ?? '' } : { s: suggestedMark(this.store.rsvp(p.pid, it.key) || undefined), note: '' };
+          d[p.pid] = m ? { s: m.s, note: m.note ?? '' } : { s: suggestedMark(this.answer(p.pid) || undefined), note: '' };
         }
         this.draft.set(d);
       });

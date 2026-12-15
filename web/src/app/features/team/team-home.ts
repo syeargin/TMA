@@ -56,7 +56,7 @@ export class TeamHome implements OnDestroy {
     const out: Todo[] = [];
     const pid = this.pid();
     if (pid) {
-      const soon = this.upcoming().filter((i) => takesRsvp(i) && !i.cancelled && i.date <= addDays(today(), 14) && !this.store.rsvp(pid, i.key));
+      const soon = this.upcoming().filter((i) => takesRsvp(i) && !i.cancelled && i.date <= addDays(today(), 14) && !this.store.answered(pid, i.key));
       if (soon.length) out.push({
         title: `Mark ${this.store.playerName(pid) || 'your player'}'s availability`,
         sub: `${soon.length} practice${soon.length > 1 ? 's and events' : ' or event'} in the next 2 weeks need${soon.length > 1 ? '' : 's'} a reply`,
@@ -107,7 +107,7 @@ export class TeamHome implements OnDestroy {
           continue;
         }
         const start = taskStart(m, lead);
-        if (start == null || start > now || m.orders?.[pid] || this.store.rsvp(pid, e.eid) !== 'yes') continue;
+        if (start == null || start > now || m.orders?.[pid] || (m.day ? this.store.rsvpOn(pid, e.eid, m.day) : this.store.rsvp(pid, e.eid)) !== 'yes') continue;
         if (m.orderBy && new Date(m.orderBy).getTime() < now) continue;
         out.push({
           title: `Add ${this.store.playerName(pid) || 'your player'}'s ${m.meal.toLowerCase()} order`,

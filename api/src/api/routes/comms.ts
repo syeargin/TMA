@@ -28,6 +28,7 @@ import { attentionCount, teamHealth } from "../../lib/mail/health.js";
 import { render } from "../../lib/mail/templates.js";
 import { CONFIG, effective, MESSAGES, type MessageId, type TeamComms } from "../../shared/messages.js";
 import { isOn } from "../../shared/features.js";
+import { dayKeysOf } from "../../shared/attendance.js";
 import { loadAccess } from "../context.js";
 import { badRequest, json, notFound, parseBody } from "../http.js";
 import type { Router } from "../router.js";
@@ -372,9 +373,12 @@ export function publicRoutes(r: Router) {
       if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
     }
     const at = now();
+    // The email answers the whole event: for a tournament a family split by day, it's one answer for every day again.
+    const days = dayKeysOf(t.family[a.pid]?.rsvp as Record<string, { v?: string }> | undefined, a.key);
+    const dayNames = Object.fromEntries(days.map((k, i) => [`#d${i}`, k]));
     await ddb.send(new UpdateCommand({
-      TableName: TABLE, Key: key, UpdateExpression: "SET rsvp.#k = :v, updatedAt = :at, updatedBy = :by",
-      ExpressionAttributeNames: { "#k": a.key }, ExpressionAttributeValues: { ":v": { v: a.v, at, by: a.sub, via: "email" }, ":at": at, ":by": a.sub }
+      TableName: TABLE, Key: key, UpdateExpression: `SET rsvp.#k = :v, updatedAt = :at, updatedBy = :by${days.length ? " REMOVE " + days.map((_, i) => `rsvp.#d${i}`).join(", ") : ""}`,
+      ExpressionAttributeNames: { "#k": a.key, ...dayNames }, ExpressionAttributeValues: { ":v": { v: a.v, at, by: a.sub, via: "email" }, ":at": at, ":by": a.sub }
     }));
     console.log(JSON.stringify({ msg: "answered from email", teamId: a.teamId, sub: a.sub, key: a.key }));
     await completeFollow(a.teamId, "availability", a.pid, [a.key]);

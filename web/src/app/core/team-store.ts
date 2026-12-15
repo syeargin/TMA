@@ -12,9 +12,9 @@ import type { Agenda, Announcement, AnnouncementInput, Handbook, Settings, Task,
 import { duesFor, fundStats } from './money';
 import { fullName } from './me.service';
 import type { PatternSuggestion } from './series';
-import type { MatchDoc } from '@shared/matches';
-import { ScheduleItem, buildItems, countsFor, rsvpOf, untimedPractices } from './schedule';
-import { summarize, type AttendanceRecord, type PlayerMark, type Summary } from '@shared/attendance';
+import { tournamentDays, type MatchDoc } from '@shared/matches';
+import { ScheduleItem, buildItems, countsFor, rsvpOf, untimedPractices, type Counts } from './schedule';
+import { answeredAny, dayAnswer, dayKey, isSplit, summarize, type AttendanceRecord, type PlayerMark, type Summary } from '@shared/attendance';
 import { today } from './dates';
 import { ToastService } from './toast.service';
 
@@ -41,6 +41,9 @@ export function textLine(n: number, held: boolean, reason?: string): string {
   const who = `${n} ${n === 1 ? 'person' : 'people'}`;
   return held ? `Texts ${who} at 6:01 AM (it's quiet hours).` : `Texted ${who}.`;
 }
+
+/** Which dates attendance covers. */
+export type AttendanceScope = 'practices' | 'tournaments' | 'all';
 
 @Injectable()
 export class TeamStore implements OnDestroy {
@@ -102,10 +105,32 @@ export class TeamStore implements OnDestroy {
   attendanceOf(key: string): AttendanceRecord | undefined { return this.attendance().find((r) => r.key === key); }
   /** Attendance can be taken on a practice's day or after, by coaches, coordinators and admins. */
   canTakeAttendance(it: ScheduleItem): boolean { return it.kind === 'practice' && !it.cancelled && it.date <= today() && this.can('takeAttendance'); }
-  /** Totals per player, optionally between two dates (YYYY-MM-DD). */
-  attendanceSummary(from?: string, to?: string): Summary {
-    return summarize(this.attendance(), this.players().map((p) => p.pid), { practices: this.practiceKeys(), excusedCount: this.settings()?.attendanceExcusedCounts !== false, from, to });
+  /** A tournament day's check-in, as an item for the attendance sheet (key `${eid}-${date}`). */
+  tournamentDay(eid: string, date: string): ScheduleItem | null {
+    const it = this.items().find((i) => i.key === eid && i.kind === 'tournament');
+    return it ? { ...it, key: dayKey(eid, date), date, end: date } : null;
   }
+  /** Check-in can be taken on a tournament day or after, by the same people as practice attendance. */
+  canCheckIn(eid: string, date: string): boolean {
+    const it = this.items().find((i) => i.key === eid && i.kind === 'tournament');
+    return !!it && !it.cancelled && date <= today() && this.has('attendance') && this.can('takeAttendance');
+  }
+  /** Totals per player, optionally between two dates (YYYY-MM-DD). */
+  /**
+   * Totals per player, optionally between two dates (YYYY-MM-DD). `scope` picks practices, tournament
+   * days (check-in on game day) or both; left out, it's what the team chose in Team settings
+   * (tournament days count only when it turned that on).
+   */
+  attendanceSummary(from?: string, to?: string, scope?: AttendanceScope): Summary {
+    const which = scope ?? this.defaultScope();
+    const keys = which === 'practices' ? this.practiceKeys() : which === 'tournaments' ? this.tournamentDayKeys() : new Set([...this.practiceKeys(), ...this.tournamentDayKeys()]);
+    return summarize(this.attendance(), this.players().map((p) => p.pid), { practices: keys, excusedCount: this.settings()?.attendanceExcusedCounts !== false, from, to });
+  }
+  /** What the attendance percentage covers by default: practices, or practices and tournament days. */
+  readonly defaultScope = computed<AttendanceScope>(() => (this.settings()?.attendanceTournamentDays ? 'all' : 'practices'));
+  /** Each day of every tournament that wasn't cancelled: the check-in keys (`${eid}-${date}`). */
+  readonly tournamentDayKeys = computed(() => new Set(this.items().filter((i) => i.kind === 'tournament' && !i.cancelled)
+    .flatMap((i) => tournamentDays(i.date, i.end).map((d) => dayKey(i.key, d)))));
   readonly meals = computed<Meal[]>(() => this.bundle()?.meals ?? []);
   readonly ledger = computed<LedgerEntry[]>(() => [...(this.bundle()?.ledger ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date) || String(b.at ?? '').localeCompare(String(a.at ?? ''))));
@@ -139,9 +164,12 @@ export class TeamStore implements OnDestroy {
   /** Tournament day plans: the team's playbook (defaults filled in) and each tournament's days. */
   readonly playbook = computed(() => playbookOf(this.bundle()?.playbook));
   readonly dayPlans = computed(() => this.bundle()?.dayPlans ?? {});
-  /** Who's counted for a tournament's team meals: players who answered In, plus the team's coaches. */
-  headcount(eid: string) {
-    const players = this.players().filter((p) => this.rsvp(p.pid, eid) === 'yes').length;
+  /** Who's counted for a tournament's team meals: players who answered In (that day, when given), plus the team's coaches. */
+  headcount(eid: string, day?: string) {
+    // A day: who's In that day. The whole tournament: who's In on any day.
+    const e = this.events().find((x) => x.eid === eid);
+    const days = day ? [day] : e ? tournamentDays(e.date, e.endDate) : [];
+    const players = this.players().filter((p) => (days.length ? days.some((d) => this.rsvpOn(p.pid, eid, d) === 'yes') : this.rsvp(p.pid, eid) === 'yes')).length;
     const coachMembers = new Set(this.members().filter((m) => m.roles.includes('coach')).map((m) => m.sub)).size;
     const coaches = coachMembers || (this.settings()?.coaches ?? []).length;
     return { players, coaches, total: players + coaches };
@@ -178,6 +206,29 @@ export class TeamStore implements OnDestroy {
     return p ? p.first : '';
   }
   rsvp(pid: string, key: string) { return rsvpOf(this.family(), pid, key); }
+  /** The days of a tournament that runs more than one day (each can have its own answer); empty otherwise. */
+  answerDays(it: Pick<ScheduleItem, 'kind' | 'date' | 'end'>): string[] {
+    return it.kind === 'tournament' && it.end > it.date ? tournamentDays(it.date, it.end) : [];
+  }
+  /** One day's answer: the day's own answer, else the answer for the whole tournament. */
+  rsvpOn(pid: string, key: string, date: string) { return dayAnswer(this.family()[pid]?.rsvp, key, date) as Rsvp | ''; }
+  /** Whether a family answered a tournament's days separately. */
+  isSplit(pid: string, key: string, days: string[]) { return isSplit(this.family()[pid]?.rsvp, key, days); }
+  /** Answered for the whole event, or for any day of it. */
+  answered(pid: string, key: string) { return answeredAny(this.family()[pid]?.rsvp, key); }
+  /** The "in / maybe / out / no reply" counts for one day of a tournament. */
+  dayCounts(key: string, date: string): Counts {
+    const c: Counts = { yes: 0, maybe: 0, no: 0, none: 0 };
+    for (const p of this.players()) c[this.rsvpOn(p.pid, key, date) || 'none']++;
+    return c;
+  }
+  /** Families who chose "Answer each day separately" but haven't picked a day yet (pid|key). */
+  readonly splitting = signal<ReadonlySet<string>>(new Set());
+  splitOpen(pid: string, key: string, open: boolean) {
+    const next = new Set(this.splitting());
+    if (open) next.add(`${pid}|${key}`); else next.delete(`${pid}|${key}`);
+    this.splitting.set(next);
+  }
   counts(key: string) { return countsFor(this.players(), this.family(), key); }
   /** Anyone may mark their own player; coaches, coordinators and admins may mark anyone. */
   canAnswerFor(pid: string) { return (!!pid && pid === this.myPid()) || this.can('attendance'); }
@@ -268,15 +319,20 @@ export class TeamStore implements OnDestroy {
   }
 
   /** Availability shows at once, then saves; if the save fails it rolls back. */
-  async setRsvp(pid: string, key: string, v: Rsvp | ''): Promise<void> {
+  setRsvp(pid: string, key: string, v: Rsvp | ''): Promise<void> { return this.setRsvps(pid, { [key]: v }); }
+  /**
+   * Several answers at once (a tournament's days). Keys answered "" are cleared.
+   * Answering a multi-day tournament as a whole clears the days' own answers: pass them with "".
+   */
+  async setRsvps(pid: string, answers: Record<string, string>): Promise<void> {
     const before = this.bundle();
     if (!before) return;
     const fam = before.family[pid] ?? { pid, rsvp: {} };
     const rsvp = { ...(fam.rsvp ?? {}) };
-    if (v) rsvp[key] = { v }; else delete rsvp[key];
+    for (const [k, v] of Object.entries(answers)) { if (v) rsvp[k] = { v: v as Rsvp }; else delete rsvp[k]; }
     this.bundle.set({ ...before, family: { ...before.family, [pid]: { ...fam, rsvp } } });
     try {
-      await this.api.setRsvp(this.teamId(), pid, { [key]: v });
+      await this.api.setRsvp(this.teamId(), pid, answers as Record<string, Rsvp | ''>);
     } catch (err) {
       this.toast.show(explain(err), true);
       await this.load().catch(() => this.bundle.set(before));

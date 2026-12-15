@@ -42,6 +42,7 @@ const dollars = (cents?: number) => (cents ? String(cents / 100) : '');
         </fieldset>
         @if (store.has('attendance')) {
           <label class="check"><input type="checkbox" formControlName="attendanceExcused"> <span><b>Excused absences lower practice attendance</b> <span class="small muted">Off: an excused absence doesn't count for or against the player's percentage.</span></span></label>
+          <label class="check"><input type="checkbox" formControlName="attendanceTournamentDays"> <span><b>Count tournament days in the attendance percentage</b> <span class="small muted">Off: tournament check-ins show on their own, since missing a tournament day is usually planned.</span></span></label>
         }
         <div class="two">
           <label>Team name<input formControlName="teamName" required></label>
@@ -110,7 +111,8 @@ export class SettingsForm {
   readonly form = this.fb.group({
     teamName: '', season: '', age: '', teamCode: '', coaches: this.coaches,
     duesAmount: '', duesDue: '', duesLabel: '', costPerMeal: '', mealsPerDay: '', people: '', checklist: '', uniformItems: '', practiceColors: '',
-    attendanceExcused: true
+    attendanceExcused: true,
+    attendanceTournamentDays: false
   });
 
   constructor() {
@@ -131,7 +133,8 @@ export class SettingsForm {
           people: s.budget?.people ? String(s.budget.people) : '',
           checklist: (s.checklist ?? []).join('\n'), uniformItems: (s.uniformItems ?? []).join('\n'),
           practiceColors: (s.practiceColors ?? []).join('\n'),
-          attendanceExcused: s.attendanceExcusedCounts !== false
+          attendanceExcused: s.attendanceExcusedCounts !== false,
+          attendanceTournamentDays: s.attendanceTournamentDays === true
         });
         this.form.markAsPristine();
       });
@@ -160,7 +163,8 @@ export class SettingsForm {
       dues: { amountCents: toCents(v.duesAmount), ...(v.duesDue ? { due: v.duesDue } : {}), ...(v.duesLabel.trim() ? { label: v.duesLabel.trim() } : {}) },
       budget, checklist: lines(v.checklist), uniformItems: lines(v.uniformItems),
       practiceColors: [...new Set(lines(v.practiceColors).map((c) => c.slice(0, 40)))].slice(0, 20),
-      attendanceExcusedCounts: v.attendanceExcused
+      attendanceExcusedCounts: v.attendanceExcused,
+      attendanceTournamentDays: v.attendanceTournamentDays
     };
     this.busy.set(true);
     const ok = await this.store.saveSettings(next);

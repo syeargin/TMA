@@ -282,8 +282,8 @@ export class ApiService {
   deleteTask(teamId: string, kid: string) { return this.call('DELETE', `/teams/${enc(teamId)}/tasks/${enc(kid)}`); }
   /** Team settings. Practices and cancellations are left out, so the API keeps what coaches saved. */
   saveSettings(teamId: string, s: Settings) {
-    const { teamName, season, age, coaches, teamCode, dues, budget, checklist, uniformItems, practiceColors, attendanceExcusedCounts } = s;
-    return this.call('PUT', `/teams/${enc(teamId)}/settings`, { teamName, season, age, coaches, teamCode, dues, budget, checklist, uniformItems, practiceColors, attendanceExcusedCounts });
+    const { teamName, season, age, coaches, teamCode, dues, budget, checklist, uniformItems, practiceColors, attendanceExcusedCounts, attendanceTournamentDays } = s;
+    return this.call('PUT', `/teams/${enc(teamId)}/settings`, { teamName, season, age, coaches, teamCode, dues, budget, checklist, uniformItems, practiceColors, attendanceExcusedCounts, attendanceTournamentDays });
   }
   /** Switch optional features on (true) or off (false). */
   saveFeatures(teamId: string, features: Partial<Record<Feature, boolean>>) {
