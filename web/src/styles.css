@@ -858,6 +858,9 @@ th-help-sheet .help-search{margin-bottom:6px}
 .share-lbl{font-family:'Barlow Condensed',sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:var(--ink-3)}
 .share-next{background:var(--surface-2);border:1px solid var(--line-2);border-radius:12px;padding:12px 14px;margin-bottom:12px}
 .share-next .share-lbl{color:var(--navy)}
+.share-phase{padding:12px 14px 4px;border-top:1px solid var(--line)}
+.share-list .share-phase:first-child{border-top:0}
+.share-plan{padding:14px;display:flex;flex-direction:column;gap:3px}
 .share-next-t{font-weight:700;font-size:18px}
 .share-where{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 2px 12px;font-size:14.5px}
 .share-days{margin:0 0 10px;display:flex;gap:6px;flex-wrap:wrap}

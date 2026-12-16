@@ -79,7 +79,7 @@ export function weekly(d: WeeklyData): Rendered {
   }
   if (on("jobs") && c.jobs?.length) parts.push(box(label("Your jobs this week", "#7A4E04") + c.jobs.map((j) => `<div style="padding:2px 0">${esc(j)}</div>`).join("")));
   if (on("signups") && c.meals.length) parts.push(section("Your sign-ups", c.meals.map((m) => p(`${esc(m.meal)}${m.event ? ` · ${esc(m.event)}` : ""}${m.date ? ` · ${esc(m.date)}` : ""}`)).join("")));
-  if (on("results") && c.results?.length) parts.push(section("Last weekend's results", c.results.map((r) => p(`${esc(r.title)}: <strong>${r.won}–${r.lost}</strong>. <a href="${esc(team)}/tournaments/${encodeURIComponent(r.eid)}/matches" style="color:#15294D">All scores</a>`)).join("")));
+  if (on("results") && c.results?.length) parts.push(section("Last weekend's results", c.results.map((r) => p(`${esc(r.title)}: ${r.placement ? `<strong>${esc(r.placement)}</strong>, ` : ""}<strong>${r.won}–${r.lost}</strong>. <a href="${esc(team)}/tournaments/${encodeURIComponent(r.eid)}/matches" style="color:#15294D">All scores</a>`)).join("")));
   if (on("money") && c.dues) parts.push(section("Money", p(`<strong>${esc(c.dues.amount)}</strong> in dues ${c.dues.late ? "was due" : "due"} <strong>${esc(c.dues.due)}</strong>. <a href="${esc(team)}/fund" style="color:#15294D">See the team fund</a>`)));
   if (on("pinned") && c.pinned.length) parts.push(section("Pinned", c.pinned.map((t) => p(esc(t).replace(/\n/g, "<br>"))).join("")));
   parts.push(button(team, "Open Teem Hub"));
@@ -99,7 +99,7 @@ export function weekly(d: WeeklyData): Rendered {
     ...(on("next") && c.next ? [`NEXT TOURNAMENT: ${c.next.title}, ${c.next.dates}${c.next.arrive ? `. Arrive ${c.next.arrive}` : ""}${c.next.first ? `, first match ${c.next.first}` : ""}`, ""] : []),
     ...(on("jobs") && c.jobs?.length ? ["YOUR JOBS THIS WEEK", ...c.jobs.map((j) => `- ${j}`), ""] : []),
     ...(on("signups") && c.meals.length ? ["YOUR SIGN-UPS", ...c.meals.map((m) => `- ${m.meal}${m.event ? ` · ${m.event}` : ""}`), ""] : []),
-    ...(on("results") && c.results?.length ? ["LAST WEEKEND'S RESULTS", ...c.results.map((r) => `- ${r.title}: ${r.won}-${r.lost}`), ""] : []),
+    ...(on("results") && c.results?.length ? ["LAST WEEKEND'S RESULTS", ...c.results.map((r) => `- ${r.title}: ${r.placement ? `${r.placement}, ` : ""}${r.won}-${r.lost}`), ""] : []),
     ...(on("money") && c.dues ? [`MONEY: ${c.dues.amount} in dues ${c.dues.late ? "was due" : "due"} ${c.dues.due}`, ""] : []),
     ...(on("pinned") && c.pinned.length ? ["PINNED", ...c.pinned.map((t) => `- ${t}`), ""] : []),
     `Open Teem Hub: ${team}`,

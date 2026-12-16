@@ -11,6 +11,7 @@ import { z } from "zod";
 import { ddb, TABLE } from "../../lib/db.js";
 import { keys } from "../../lib/keys.js";
 import { dayAnswer } from "../../shared/attendance.js";
+import { ordinal, readTime, type Placement } from "../../shared/matches.js";
 import { MATCH_ID, MAX_SLOTS, REF_JOBS, matchId, matchProblem, minutesOfDay, nextGroup, onDuty, poolKey, poolPaths, rotateJobs, slotsFor, suggestedResult, tournamentDays, workList, type Match, type MatchDoc, type RefAssign, type WorkGroup, type WorkMatch } from "../../shared/matches.js";
 import { loadAccess, type TeamAccess } from "../context.js";
 import { badRequest, conflict, forbidden, json, notFound, parseBody } from "../http.js";
@@ -44,6 +45,19 @@ const bulkSchema = z.object({
   work: z.array(z.object({ time: optStr(20), court: optStr(40), matchNo: optStr(20), teams: z.tuple([str(80), str(80)]).default(["", ""]), ...planned }).strict()).max(20).default([])
 }).strict().refine((b) => b.play.length + b.work.length > 0, "Nothing to add.");
 const finishSchema = z.object({ pool: str(20), place: z.number().int().min(1).max(8).nullable() }).strict();
+const timeText = z.string().trim().max(12).refine((t) => !t || !!readTime(t), "Use a time like 8:00 AM.");
+/** A later day's plan, or null to clear it. */
+const dayPlanSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  plan: z.object({ what: z.string().trim().max(80).optional(), from: timeText.optional(), to: timeText.optional() }).strict().nullable()
+}).strict();
+/** Where we finished the tournament, or null to clear it. */
+const placementSchema = z.object({
+  placement: z.object({
+    place: z.number().int().min(1).max(200), bracket: z.string().trim().max(30).optional(),
+    division: z.string().trim().max(30).optional(), of: z.number().int().min(2).max(300).optional()
+  }).strict().nullable()
+}).strict();
 const slotsSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slots: z.number().int().min(1).max(MAX_SLOTS) }).strict();
 const workSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -281,6 +295,48 @@ export function matchRoutes(r: Router) {
     }));
     console.log(JSON.stringify({ msg: "pool finish", teamId: a.teamId, eid, pool, place: b.place, by: caller.sub }));
     return json(200, { pool, place: b.place });
+  });
+
+  /** A later day whose matches aren't out yet: what it'll be ("Gold or Silver") and the first-match window. */
+  r.on("PUT", "/teams/{teamId}/events/{eid}/matches/dayplan", async ({ caller, params, body }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.requireFeature("matches");
+    if (!a.can("scores")) throw forbidden("Only coaches, coordinators and team admins can set the plan for a day.");
+    const eid = checkId(params.eid, "event");
+    const b = parseBody(dayPlanSchema, body);
+    const { days } = await tournament(a, eid);
+    if (!days.includes(b.date) || b.date === days[0]) throw badRequest("A day plan is for a later day of the tournament.");
+    const plan = b.plan ? Object.fromEntries(Object.entries({ what: b.plan.what, from: b.plan.from && readTime(b.plan.from), to: b.plan.to && readTime(b.plan.to) }).filter(([, v]) => v)) : null;
+    if (plan?.from && plan.to && minutesOfDay(plan.to)! < minutesOfDay(plan.from)!) throw badRequest("The window ends before it starts.");
+    await ensure(a.teamId, eid);
+    await ddb.send(new UpdateCommand({ TableName: TABLE, Key: keys.matches(a.teamId, eid), UpdateExpression: "SET dayPlans = if_not_exists(dayPlans, :e)", ExpressionAttributeValues: { ":e": {} } }));
+    const clear = !plan || !Object.keys(plan).length;
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE, Key: keys.matches(a.teamId, eid),
+      UpdateExpression: clear ? "REMOVE dayPlans.#d SET updatedAt = :at" : "SET dayPlans.#d = :p, updatedAt = :at",
+      ExpressionAttributeNames: { "#d": b.date }, ExpressionAttributeValues: { ":at": now(), ...(clear ? {} : { ":p": plan }) }
+    }));
+    return json(200, { date: b.date, plan: clear ? null : plan });
+  });
+
+  /** Where we finished the whole tournament: "3rd in Gold (13 Power)". */
+  r.on("PUT", "/teams/{teamId}/events/{eid}/matches/placement", async ({ caller, params, body }) => {
+    const a = await loadAccess(caller, checkId(params.teamId, "team"));
+    a.requireFeature("matches");
+    if (!a.can("scores")) throw forbidden("Only coaches, coordinators and team admins can set where we finished.");
+    const eid = checkId(params.eid, "event");
+    const b = parseBody(placementSchema, body);
+    await tournament(a, eid);
+    const p = b.placement ? Object.fromEntries(Object.entries(b.placement).filter(([, v]) => v !== undefined && v !== "")) as Placement : null;
+    if (p?.of && p.place > p.of) throw badRequest(`${ordinal(p.place)} can't be out of ${p.of} teams.`);
+    await ensure(a.teamId, eid);
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE, Key: keys.matches(a.teamId, eid),
+      UpdateExpression: p ? "SET placement = :p, updatedAt = :at" : "REMOVE placement SET updatedAt = :at",
+      ExpressionAttributeValues: { ":at": now(), ...(p ? { ":p": p } : {}) }
+    }));
+    console.log(JSON.stringify({ msg: "placement", teamId: a.teamId, eid, place: p?.place ?? null, by: caller.sub }));
+    return json(200, { placement: p });
   });
 
   /**

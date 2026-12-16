@@ -32,7 +32,8 @@ export function packet(d: PacketData): Rendered {
   const note = on("note") ? (d.note ?? "").trim() : "";
   const matchTable = (days: PacketContent["matches"]) => days.map((day) =>
     section(`${days.length > 1 || day.pool ? `Your matches · ${day.date}${day.pool ? `, Pool ${day.pool}` : ""}` : "Your matches"}`,
-      table(day.rows.map((r) => row(esc([r.label, r.time].filter(Boolean).join(" · ") || "TBD"), `${r.work ? `<span style="color:#6B3FA0;font-weight:700">${esc(r.text)}</span>` : `<strong>${esc(r.text)}</strong>`}${r.court ? ` · Court ${esc(r.court)}` : ""}`))))).join("") +
+      day.plan && !day.rows.length ? p(`<strong>${esc(day.plan)}</strong> Matches show on the game-day sheet once they're out.`)
+        : table(day.rows.map((r) => row(esc([r.label, r.time].filter(Boolean).join(" · ") || "TBD"), `${r.work ? `<span style="color:#6B3FA0;font-weight:700">${esc(r.text)}</span>` : `<strong>${esc(r.text)}</strong>`}${r.court ? ` · Court ${esc(r.court)}` : ""}`))))).join("") +
     `<p style="margin:-10px 0 16px;font-family:${FONT};font-size:12px;color:${MUTED}">As entered by staff. Check the posted sheet on the day.</p>`;
   const jobsBox = () => box(label("Your jobs", "#7A4E04") + c.jobs.map((j) => `<div>${esc(j)}</div>`).join(""));
 
@@ -44,7 +45,7 @@ export function packet(d: PacketData): Rendered {
     parts.push(button(link, "Open the game-day sheet"));
     const html = frame({ preheader: `The schedule for ${c.title} is in.`, context: `${d.teamName} · Tournament packet`, colors: d.colors, body: parts.join(""), footer: footer(d, "tournament packets", c.playerFirst ? `${c.playerFirst}'s family` : "on the staff") });
     const text = [`${c.title}: your matches and jobs`, `${c.dates}${c.place ? ` · ${c.place}` : ""}`, "",
-      ...c.matches.flatMap((day) => [`MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`), ""]),
+      ...c.matches.flatMap((day) => [`MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...(day.plan ? [`- ${day.plan}`] : []), ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`), ""]),
       ...(c.jobs.length ? ["YOUR JOBS", ...c.jobs.map((j) => `- ${j}`), ""] : []), `Game-day sheet: ${link}`, ...textFooter(d, "tournament packets")].join("\n") + "\n";
     return { subject: `${c.title}: your matches and jobs are in`, fromName: `${d.teamName} via Teem Hub`, html, text };
   }
@@ -73,7 +74,7 @@ export function packet(d: PacketData): Rendered {
     ...(note ? [`${d.noteBy ? `FROM ${d.noteBy.toUpperCase()}` : "FROM THE COACHES"}: ${note}`, ""] : []),
     ...(on("sheet") ? c.rows.map((r) => `${r.label}: ${r.value}`) : []),
     ...(on("where") && c.map ? ["", `Map: ${c.map}`] : []),
-    ...(on("matches") ? c.matches.flatMap((day) => ["", `MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`)]) : []),
+    ...(on("matches") ? c.matches.flatMap((day) => ["", `MATCHES ${day.date}${day.pool ? `, POOL ${day.pool}` : ""}`, ...(day.plan ? [`- ${day.plan}`] : []), ...day.rows.map((r) => `- ${[r.label, r.time].filter(Boolean).join(" · ")} ${r.text}${r.court ? `, Court ${r.court}` : ""}`)]) : []),
     ...(on("jobs") && c.jobs.length ? ["", "YOUR JOBS", ...c.jobs.map((j) => `- ${j}`)] : []),
     ...(on("bring") && c.bring.length ? ["", "BRING", ...c.bring.map((b) => `- ${b}`)] : []),
     ...(on("travel") && c.hotel ? ["", `Team hotel: ${c.hotel.name}${c.hotel.code ? ` (code ${c.hotel.code})` : ""}${c.hotel.by ? `, book by ${c.hotel.by}` : ""}`] : []),

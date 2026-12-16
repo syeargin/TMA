@@ -19,7 +19,7 @@ import { getClub } from "./clubs.js";
 import { getComms, zoneOf } from "./comms/planner.js";
 import { localParts } from "./comms/zoned.js";
 import {
-  dropped, ifText, matchLabel, numberKey, minutesOfDay, onDuty, poolsOn, setText, tournamentDays, tournamentView, workList,
+  dayIsOpen, dropped, groupByPhase, ifText, matchLabel, numberKey, minutesOfDay, onDuty, phaseOf, placementText, poolsOn, setText, tournamentDays, tournamentView, windowText, workList,
   type MatchDoc, type RefSet, type WorkGroup
 } from "../shared/matches.js";
 
@@ -97,11 +97,16 @@ export type PublicRow = {
   id: string; work: boolean; label: string; time: string; court: string; date: string;
   /** Ours: "vs Spikes 13", "Gold Semifinal"; worked: "Aces v Bolts". */
   text: string; ifWe?: "win" | "lose";
+  /** The heading this row sits under: "Pool 1", "Crossover", "Gold bracket" ("" when nothing says). */
+  phase?: string;
+  /** Set on the first row under each heading. */
+  head?: string;
   /** What it waits on: "If we win M3", "If we finish 2nd in R1P1". */
   cond?: string;
   result?: "W" | "L"; score?: string;
 };
 export type PublicDay = { date: string; pool: string; rows: PublicRow[] };
+/** Rows carry the heading they sit under on their day: "Pool 1", "Crossover", "Gold bracket". */
 export type JobLine = { job: string; who: string };
 export type RefMatch = { id: string; date: string; label: string; time: string; court: string; teams: string; jobs: JobLine[] };
 export type RefPlayer = { first: string; items: { what: string; where: string }[] };
@@ -109,6 +114,10 @@ export type RefPlayer = { first: string; items: { what: string; where: string }[
 export type PublicView =
   | { kind: "tournament"; over: boolean; team: string; club: string; colors?: { primary: string; accent: string }; title: string; date: string; endDate: string;
       place: { venue: string; address: string; city: string; map: string }; days: PublicDay[]; record: { won: number; lost: number } | null;
+      /** "3rd in Gold (13 Power)", when staff entered it and results are shown. */
+      placement?: string;
+      /** A later day whose matches aren't out yet: "Gold or Silver, placed after Saturday", first match 8:00–9:00 AM. */
+      plans?: Record<string, { what: string; window: string }>;
       next: string | null; roster: { first: string; jersey: string }[]; works: boolean; results: boolean; updatedAt: string; today: string }
   | { kind: "ref"; over: boolean; team: string; club: string; colors?: { primary: string; accent: string }; title: string; date: string; endDate: string;
       group: WorkGroup; groupLabel: string; matches: RefMatch[]; players: RefPlayer[]; off: string[]; updatedAt: string };
@@ -149,6 +158,7 @@ export async function publicView(code: string, now = new Date()): Promise<Public
   const days = tournamentDays(date, endDate);
   const view = tournamentView(doc, days);
   const record = view.totals.played ? { won: view.totals.won, lost: view.totals.lost } : null;
+  const placement = placementText((doc as MatchDoc | undefined)?.placement);
 
   if (kind === "ref") {
     if (over) return { kind, over, ...base, group, groupLabel: GROUP_LABELS[group], matches: [], players: [], off: [] };
@@ -199,26 +209,36 @@ export async function publicView(code: string, now = new Date()): Promise<Public
     venue: str(ev.location), address: str(ev.address), city: str(ev.city),
     map: (str(ev.address) || str(ev.location) || str(ev.city)) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([str(ev.location), str(ev.address), str(ev.city)].filter(Boolean).join(", "))}` : ""
   };
-  if (over) return { kind, over, ...base, place, days: [], record: opts.results ? record : null, next: null, roster: [], works: opts.works, results: opts.results, today };
+  if (over) return { kind, over, ...base, place, days: [], record: opts.results ? record : null, ...(opts.results && placement ? { placement } : {}), next: null, roster: [], works: opts.works, results: opts.results, today };
   const out: PublicDay[] = days.map((d) => {
     const multi = poolsOn(doc, d).length > 1;
     const play: (PublicRow & { k: number })[] = Object.entries(doc?.matches ?? {}).filter(([, m]) => m.date === d && !dropped(doc, m) && (m.time || m.opponent || m.matchNo || m.round))
       .map(([id, m]) => ({
         k: sortKey(m.time, m.matchNo), id, work: false, date: d, label: matchLabel(m, multi), time: m.time ?? "", court: m.court ?? "",
-        text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · "), ...(m.ifWe ? { ifWe: m.ifWe } : {}), ...(ifText(doc, m) ? { cond: ifText(doc, m) } : {}),
+        text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · "), ...(m.ifWe ? { ifWe: m.ifWe } : {}), ...(phaseOf(m) ? { phase: phaseOf(m) } : {}), ...(ifText(doc, m) ? { cond: ifText(doc, m) } : {}),
         ...(opts.results && m.result ? { result: m.result, score: setText(m.sets) } : {})
       }));
     const work: (PublicRow & { k: number })[] = opts.works ? workList(doc).filter((w) => w.date === d && !dropped(doc, w)).map((w) => ({
       k: sortKey(w.time, w.matchNo), id: w.id, work: true, date: d, label: matchLabel(w, multi), time: w.time ?? "", court: w.court ?? "",
-      text: w.teams.filter(Boolean).join(" v ") || w.round || "Teams TBD", ...(w.ifWe ? { ifWe: w.ifWe } : {}), ...(ifText(doc, w) ? { cond: ifText(doc, w) } : {})
+      text: w.teams.filter(Boolean).join(" v ") || w.round || "Teams TBD", ...(w.ifWe ? { ifWe: w.ifWe } : {}), ...(phaseOf(w) ? { phase: phaseOf(w) } : {}), ...(ifText(doc, w) ? { cond: ifText(doc, w) } : {})
     })) : [];
     const pools = poolsOn(doc, d);
-    return { date: d, pool: pools.length === 1 ? pools[0] : "", rows: [...play, ...work].sort((a, b) => a.k - b.k).map(({ k: _k, ...r }) => r) };
+    // Grouped under Pool 1 · Crossover · Gold bracket when the codes or rounds say; the first row of each group carries `head`.
+    const rows = groupByPhase([...play, ...work].sort((a, b) => a.k - b.k).map(({ k: _k, ...r }) => r), (r) => r.phase ?? "")
+      .map(({ head, ...r }) => (head ? { ...r, head } : r));
+    return { date: d, pool: pools.length === 1 && !rows.some((r) => "head" in r) ? pools[0] : "", rows };
   });
+  // Later days with nothing entered yet, and a plan staff gave ("Gold or Silver, placed after Saturday").
+  const plans: Record<string, { what: string; window: string }> = {};
+  for (const d of days.slice(1)) {
+    const pl = (doc as MatchDoc | undefined)?.dayPlans?.[d];
+    if (pl && dayIsOpen(doc as MatchDoc | undefined, d)) plans[d] = { what: pl.what ?? "", window: windowText(pl) };
+  }
   // The next match the team plays: the first one without a result, today or later.
   const next = out.filter((d) => d.date >= today).flatMap((d) => d.rows).find((r) => !r.work && !r.result)?.id ?? null;
   return {
-    kind, over, ...base, place, days: out, record: opts.results ? record : null, next,
+    kind, over, ...base, place, days: out, record: opts.results ? record : null, ...(opts.results && placement ? { placement } : {}), next,
+    ...(Object.keys(plans).length ? { plans } : {}),
     roster: opts.roster ? [...players].sort((a, b) => (parseInt(a.jersey, 10) || 999) - (parseInt(b.jersey, 10) || 999) || a.first.localeCompare(b.first)).map((p) => ({ first: p.first, jersey: p.jersey })) : [],
     works: opts.works, results: opts.results, today
   };

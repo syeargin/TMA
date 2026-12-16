@@ -193,7 +193,7 @@ describe('match numbers and deleting', () => {
   it('shows the pool sheet number on every row and flags a number used twice', async () => {
     const { f, el, c } = table();
     await settle(); f.detectChanges();
-    const nos = [...el.querySelectorAll('.mt-table:not(.mt-edit) tbody tr')].slice(0, 4).map((tr) => tr.querySelector('.mt-no')?.textContent?.trim());
+    const nos = [...el.querySelectorAll('.mt-table:not(.mt-edit) tbody tr:not(.mt-phase)')].slice(0, 4).map((tr) => tr.querySelector('.mt-no')?.textContent?.trim());
     expect(nos).toEqual(['M1', 'M2', 'M4', 'M4']);
     expect([...c.dupes()[day]].sort()).toEqual([`${day}-2`, `${day}-3`]);
   });

@@ -2,13 +2,15 @@
  * Tournament details for the emails (the packet and the weekly email): the matches staff entered, a
  * player's ref jobs, the first match, and how the team did. All from the tournament's MatchDoc.
  */
-import { dropped, ifText, matchLabel, minutesOfDay, numberKey, poolsOn, tournamentDays, tournamentView, workList, type MatchDoc, type RefSet } from "../../shared/matches.js";
+import { dayIsOpen, placementText, windowText, dropped, ifText, matchLabel, minutesOfDay, numberKey, poolsOn, tournamentDays, tournamentView, workList, type MatchDoc, type RefSet } from "../../shared/matches.js";
 import { shortDate } from "./schedule.js";
 import { str, type Team } from "./content.js";
 
 type Row = Record<string, unknown>;
 export type MatchLine = { label: string; time: string; court: string; text: string; work: boolean };
-export type MatchDay = { date: string; pool: string; rows: MatchLine[] };
+export type MatchDay = { date: string; pool: string; rows: MatchLine[];
+  /** A later day with nothing entered yet: "Gold or Silver, placed after Saturday's results. First match 8:00–9:00 AM." */
+  plan?: string };
 
 const eventOf = (t: Team, eid: string) => t.events.find((e) => e.eid === eid) as Row | undefined;
 const daysOf = (t: Team, eid: string) => { const e = eventOf(t, eid); return e ? tournamentDays(str(e.date), str(e.endDate) || undefined) : []; };
@@ -18,18 +20,25 @@ const sortKey = (time?: string, no?: string) => (minutesOfDay(time) ?? 10_000) *
 export function matchDays(t: Team, eid: string): MatchDay[] {
   const doc = t.matches?.[eid];
   if (!doc) return [];
-  return daysOf(t, eid).map((date) => {
+  const days = daysOf(t, eid);
+  return days.map((date, i) => {
     const multi = poolsOn(doc, date).length > 1;
     const play = Object.values(doc.matches ?? {}).filter((m) => m.date === date && !dropped(doc, m) && (m.time || m.opponent || m.matchNo || m.round))
       .map((m) => ({ k: sortKey(m.time, m.matchNo), line: { label: matchLabel(m, multi), time: m.time ?? "", court: m.court ?? "", work: false, text: [m.round, m.opponent ? `vs ${m.opponent}` : m.round ? "" : "Opponent TBD"].filter(Boolean).join(" · ") + paren(ifText(doc, m)) } }));
     const work = workList(doc).filter((w) => w.date === date && !dropped(doc, w))
       .map((w) => ({ k: sortKey(w.time, w.matchNo), line: { label: matchLabel(w, multi), time: w.time ?? "", court: w.court ?? "", work: true, text: `We work: ${w.teams.filter(Boolean).join(" v ") || w.round || "teams TBD"}${paren(ifText(doc, w))}` } }));
     const pools = poolsOn(doc, date);
-    return { date: shortDate(date), pool: pools.length === 1 ? pools[0] : "", rows: [...play, ...work].sort((a, b) => a.k - b.k).map((x) => x.line) };
-  }).filter((d) => d.rows.length);
+    const rows = [...play, ...work].sort((a, b) => a.k - b.k).map((x) => x.line);
+    const pl = doc.dayPlans?.[date];
+    const prev = days[i - 1];
+    const plan = !rows.length && pl && prev && dayIsOpen(doc, date)
+      ? `${pl.what || "Bracket play"}, placed after ${weekdayOf(prev)}'s results.${windowText(pl) ? ` ${windowText(pl)}.` : ""}` : "";
+    return { date: shortDate(date), pool: pools.length === 1 ? pools[0] : "", rows, ...(plan ? { plan } : {}) };
+  }).filter((d) => d.rows.length || d.plan);
 }
 
 /** Bracket matches that only happen one way. */
+const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
 const paren = (t: string) => (t ? ` (${t.charAt(0).toLowerCase()}${t.slice(1)})` : "");
 
 const JOB_WORDS: Record<string, string> = { Book: "scorebook", Score: "scoreboard", Libero: "libero tracker", Lines: "line judge" };
@@ -59,7 +68,7 @@ export function refJobs(t: Team, pid: string, eids: string[]): string[] {
 /** The first match of the first day staff entered: "9:00 AM (M2, Court 6)". */
 export function firstMatch(t: Team, eid: string): string {
   // The first one the team plays; if none is entered yet, the first one it works.
-  const [day] = matchDays(t, eid);
+  const day = matchDays(t, eid).find((d) => d.rows.length);
   const r = day?.rows.find((x) => !x.work) ?? day?.rows[0];
   if (!r?.time) return "";
   const extra = [r.label, r.court ? `Court ${r.court}` : "", r.work ? "we work" : ""].filter(Boolean).join(", ");
@@ -67,9 +76,10 @@ export function firstMatch(t: Team, eid: string): string {
 }
 
 /** How the team did: matches won and lost, when any were scored. */
-export function resultOf(t: Team, eid: string): { won: number; lost: number } | null {
+export function resultOf(t: Team, eid: string): { won: number; lost: number; placement?: string } | null {
   const doc = t.matches?.[eid] as MatchDoc | undefined;
   if (!doc) return null;
   const v = tournamentView(doc, daysOf(t, eid));
-  return v.totals.played ? { won: v.totals.won, lost: v.totals.lost } : null;
+  const placement = placementText(doc.placement);
+  return v.totals.played || placement ? { won: v.totals.won, lost: v.totals.lost, ...(placement ? { placement } : {}) } : null;
 }

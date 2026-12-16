@@ -329,10 +329,11 @@ export interface ShareInfo {
   endsOn: string; canTournament: boolean; tournament: ShareLink | null;
   ref: { group: 'A' | 'B' | 'all'; label: string; players: number; works: number; jobsChangedAt: string | null; link: ShareLink | null }[];
 }
-export interface PublicRow { id: string; work: boolean; label: string; time: string; court: string; date: string; text: string; ifWe?: 'win' | 'lose'; cond?: string; result?: 'W' | 'L'; score?: string }
+export interface PublicRow { id: string; work: boolean; label: string; time: string; court: string; date: string; text: string; ifWe?: 'win' | 'lose'; cond?: string; phase?: string; head?: string; result?: 'W' | 'L'; score?: string }
 export interface RefMatchView { id: string; date: string; label: string; time: string; court: string; teams: string; jobs: { job: string; who: string }[] }
 interface PublicBase { over: boolean; team: string; club: string; colors?: { primary: string; accent: string }; title: string; date: string; endDate: string; updatedAt: string }
 export type PublicShare =
   | (PublicBase & { kind: 'tournament'; place: { venue: string; address: string; city: string; map: string }; days: { date: string; pool: string; rows: PublicRow[] }[];
-      record: { won: number; lost: number } | null; next: string | null; roster: { first: string; jersey: string }[]; works: boolean; results: boolean; today: string })
+      record: { won: number; lost: number } | null; placement?: string; plans?: Record<string, { what: string; window: string }>;
+      next: string | null; roster: { first: string; jersey: string }[]; works: boolean; results: boolean; today: string })
   | (PublicBase & { kind: 'ref'; group: 'A' | 'B' | 'all'; groupLabel: string; matches: RefMatchView[]; players: { first: string; items: { what: string; where: string }[] }[]; off: string[] });

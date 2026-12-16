@@ -1,6 +1,6 @@
 import type { DayType, Playbook, Wave } from '@shared/dayplans';
 import type { Attached } from './attached';
-import type { WorkGroup, WorkMatch } from '@shared/matches';
+import type { DayPlan, Placement, WorkGroup, WorkMatch } from '@shared/matches';
 export type PlanItemBody = { what: string; time?: string; where?: string; note?: string; cal?: boolean };
 import type { PlayerMark } from '@shared/attendance';
 import type { ExportRows } from './xlsx-fill';
@@ -221,6 +221,8 @@ export class ApiService {
   /** Several matches at once: quick add, fill from the pool, the next round. */
   /** Where we finished a pool (null clears it): the other places' rows drop off. */
   setFinish(teamId: string, eid: string, pool: string, place: number | null) { return this.call<{ pool: string; place: number | null }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/finish`, { pool, place }); }
+  setDayPlan(teamId: string, eid: string, date: string, plan: DayPlan | null) { return this.call<{ date: string; plan: DayPlan | null }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/dayplan`, { date, plan }); }
+  setPlacement(teamId: string, eid: string, placement: Placement | null) { return this.call<{ placement: Placement | null }>('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/placement`, { placement }); }
   addMatches(teamId: string, eid: string, b: AddMatches) { return this.call<{ matches: Match[]; work: WorkMatch[] }>('POST', `/teams/${enc(teamId)}/events/${enc(eid)}/matches/bulk`, b); }
   setMatchSlots(teamId: string, eid: string, date: string, slots: number) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/matchslots`, { date, slots }); }
   setScorekeeper(teamId: string, eid: string, sub: string | null) { return this.call('PUT', `/teams/${enc(teamId)}/events/${enc(eid)}/scorekeeper`, { sub }); }
