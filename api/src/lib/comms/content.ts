@@ -112,7 +112,7 @@ export type WeeklyContent = {
   /** This week's jobs for their family: ball cart, volleyballs, ref jobs. */
   jobs?: string[];
   /** Tournaments that finished in the past week, with the record. */
-  results?: { eid: string; title: string; won: number; lost: number }[];
+  results?: { eid: string; title: string; won: number; lost: number; placement?: string }[];
 };
 
 /** A family's week (pid), or the team's week for staff who aren't parents (no pid). */

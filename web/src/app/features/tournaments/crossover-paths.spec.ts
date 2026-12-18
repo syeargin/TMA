@@ -22,7 +22,7 @@ function fake(doc: MatchDoc) {
     teamId: signal('t13'), teamName: () => 'Test 13', club: () => null, readOnly: () => false, has: () => true,
     can: () => true, you: () => ({ sub: 'u', roles: ['coach'], pid: 'p1' }), matches: () => ({ wc: doc }), tournaments: () => [wc],
     canScore: () => true, authorName: () => '', members: () => [], players: () => [], playerName: () => '', travelOf: () => null, refjobs: () => ({}),
-    addMatches: vi.fn((_e: string, _b: unknown, _d: string) => Promise.resolve(true)), setFinish: vi.fn((_e: string, _p: string, _n: number | null, _d: string) => Promise.resolve(true)),
+    addMatches: vi.fn((_e: string, _b: unknown, _d: string) => Promise.resolve(true)), setDayPlan: vi.fn((_e: string, _d: string, _p: unknown, _m: string) => Promise.resolve(true)), setPlacement: vi.fn((_e: string, _p: unknown, _m: string) => Promise.resolve(true)), setFinish: vi.fn((_e: string, _p: string, _n: number | null, _d: string) => Promise.resolve(true)),
     saveWork: vi.fn(), deleteWork: vi.fn(), saveWorkJobs: vi.fn(), setMatchSlots: vi.fn(), saveMatch: vi.fn(), setRefGroups: vi.fn(), saveRefJobs: vi.fn()
   };
   TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: TeamStore, useValue: store }] });
@@ -146,5 +146,73 @@ describe('Matches tab: confirming where we finished the pool', () => {
     expect(text(el)).toContain('How did we finish R1P1?');
     click(el.querySelector('.mt-finish')!, '3rd');
     expect(store.setFinish).toHaveBeenCalledWith('wc', 'R1P1', 3, 'Got it: 3rd in R1P1');
+  });
+});
+
+describe('Matches tab: round headings, the day 2 plan and final placement', () => {
+  const coded: MatchDoc = {
+    slots: { [SAT]: 4, [SUN]: 2 },
+    matches: {
+      [`${SAT}-1`]: pool(1, 'R1P1M1', 'Aces', 'W'), [`${SAT}-2`]: pool(2, 'R1P1M3', 'Bolts', 'L'),
+      [`${SAT}-3`]: { date: SAT, n: 3, time: '11:30 AM', court: '9', opponent: '', format: 3, sets: [], result: '', matchNo: 'R1X3M1', round: 'Crossover' }
+    },
+    work: { w1: { id: 'w1', date: SAT, time: '9:30 AM', court: '9', matchNo: 'R1P1M2', teams: ['Aces', 'Bolts'], group: 'A', jobs: {} } }
+  };
+  const open = (doc: MatchDoc, ev = wc) => {
+    const store = fake(doc);
+    const f = TestBed.createComponent(Matches);
+    f.componentRef.setInput('event', ev);
+    f.detectChanges();
+    return { f, store, el: f.nativeElement as HTMLElement };
+  };
+
+  it('groups each day under Pool 1 and Crossover headings', () => {
+    const { el } = open(coded);
+    const sat = [...el.querySelectorAll('section.card')].find((s) => s.querySelector('.mt-table'))!;
+    const rows = [...sat.querySelectorAll('tbody tr')].map((tr) => tr.classList.contains('mt-phase') ? `# ${text(tr)}` : text(tr.querySelector('.mt-no')!));
+    expect(rows).toEqual(['# Pool 1', 'R1P1M1', 'R1P1M2', 'R1P1M3', '# Crossover', 'R1X3M1', '# Not entered yet', '']);
+  });
+
+  it('a later day with nothing entered offers a plan, then shows it instead of empty rows', async () => {
+    const { f, store, el } = open(coded);
+    expect(text(el)).toContain('Matches for Sunday not out yet?');
+    click(el, 'Add a plan');
+    f.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('.mt-plan-form')!;
+    expect(form.querySelector<HTMLInputElement>('input')!.value).toBe('Gold or Silver');
+    const [from, to] = [...form.querySelectorAll<HTMLInputElement>('.mt-three input')];
+    from.value = '8 am'; from.dispatchEvent(new Event('change'));
+    to.value = '9 am'; to.dispatchEvent(new Event('change'));
+    f.detectChanges();
+    click(form, 'Save');
+    await f.whenStable();
+    expect(store.setDayPlan).toHaveBeenCalledWith('wc', SUN, { what: 'Gold or Silver', from: '8:00 AM', to: '9:00 AM' }, 'Plan saved for Sun, Dec 13');
+    TestBed.resetTestingModule();
+    const again = open({ ...coded, dayPlans: { [SUN]: { what: 'Gold or Silver', from: '8:00 AM', to: '9:00 AM' } } });
+    const plan = again.el.querySelector('.mt-plan')!;
+    expect(text(plan.querySelector('b')!)).toBe('Gold or Silver');
+    expect(text(plan)).toContain("Placed after Saturday's results. First match 8:00–9:00 AM.");
+  });
+
+  it('asks where we finished once the tournament is over, suggests the bracket, and shows the placement', async () => {
+    const over = { ...wc, date: '2026-01-10', endDate: '2026-01-11', division: '13 Power' };
+    const doc: MatchDoc = { matches: { '2026-01-11-1': { date: '2026-01-11', n: 1, time: '10:00 AM', court: '1', opponent: 'NGV', format: 3, sets: [{ us: 25, them: 20 }, { us: 25, them: 22 }], result: 'W', matchNo: 'R2GM5' } } };
+    const { f, store, el } = open(doc, over);
+    expect(text(el)).toContain('Where did we finish?');
+    click(el, 'Add final placement');
+    f.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('.mt-place-form')!;
+    const sel = form.querySelector<HTMLSelectElement>('select')!;
+    sel.value = '3'; sel.dispatchEvent(new Event('change'));
+    f.detectChanges();
+    expect(text(form)).toContain('Shows as “3rd in Gold (13 Power)”');
+    click(form, 'Save');
+    await f.whenStable();
+    expect(store.setPlacement).toHaveBeenCalledWith('wc', { place: 3, bracket: 'Gold', division: '13 Power', of: undefined }, 'Saved: 3rd in Gold (13 Power)');
+    TestBed.resetTestingModule();
+    const done = open({ ...doc, placement: { place: 3, bracket: 'Gold', division: '13 Power' } }, over);
+    const placed = done.el.querySelector('.mt-placed')!;
+    expect(text(placed.querySelector('.mt-place-badge')!)).toBe('3rd');
+    expect(text(placed.querySelector('b')!)).toBe('3rd in Gold (13 Power)');
   });
 });

@@ -1,7 +1,7 @@
 import { Component, OnDestroy, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
-import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dropped, finishFromScores, ifText, ordinal, poolKey, poolMatches, poolName, poolPaths, duplicateNumbers, matchLabel, matchProblem, minutesOfDay, numberKey, poolsOn, readMatchNo, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
+import { FORMATS, FORMAT_LABELS, MAX_SLOTS, WORK_GROUP_LABELS, dayIsOpen, dropped, groupByPhase, finishFromScores, lastBracket, phaseOf, placementText, windowText, ifText, ordinal, poolKey, poolMatches, poolName, poolPaths, duplicateNumbers, matchLabel, matchProblem, minutesOfDay, numberKey, poolsOn, readMatchNo, nextGroup, pointDiff, readTime, record, setsWon, suggestedResult, timeText, tournamentDays, tournamentView, workList, type Format, type Match, type Planned, type Result, type WorkGroup, type WorkMatch } from '@shared/matches';
 import { AddMatches } from './add-matches';
-import { fmt, fmtRange } from '../../core/dates';
+import { fmt, fmtRange, today } from '../../core/dates';
 import type { TeamEvent } from '../../core/models';
 import { fullName } from '../../core/me.service';
 import { TeamStore } from '../../core/team-store';
@@ -44,6 +44,34 @@ const MAX_SETS = 5;
         @if (view().totals.played) { <button class="btn sm" type="button" (click)="shareOpen.set(true)">Share</button> }
       </div>
       <div class="card-b">
+        @if (placing()) {
+          <form class="mt-place-form" (submit)="$event.preventDefault(); savePlacement()" aria-label="Where we finished the tournament">
+            <div class="mt-three">
+              <label>We finished<select (change)="setPlace('place', +$any($event.target).value)">@for (n of placeChoices; track n) { <option [value]="n" [selected]="n === placeForm().place">{{ ordinal(n) }}</option> }</select></label>
+              <label>In <span class="muted small">(bracket, if any)</span><input [value]="placeForm().bracket" (input)="setPlace('bracket', $any($event.target).value)" placeholder="Gold" list="mt-brackets"></label>
+              <label>Of <span class="muted small">(teams, if known)</span><input inputmode="numeric" [value]="placeForm().of || ''" (input)="setPlace('of', +$any($event.target).value || 0)" placeholder="6"></label>
+              <label>Division<input [value]="placeForm().division" (input)="setPlace('division', $any($event.target).value)" placeholder="13 Power"></label>
+            </div>
+            <datalist id="mt-brackets">@for (b of bracketWords; track b) { <option [value]="b"></option> }</datalist>
+            <p class="hint" style="margin:6px 0">Shows as “{{ placePreview() || '3rd in Gold (13 Power)' }}” here, on the friends and family page, in the weekly email's results and on Stats.</p>
+            <div class="row">
+              <button class="btn primary sm" type="submit" [disabled]="busyPlace()">Save</button>
+              @if (doc()?.placement) { <button class="btn ghost sm" type="button" (click)="clearPlacement()" [disabled]="busyPlace()">Remove</button> }
+              <button class="btn ghost sm" type="button" (click)="placing.set(false)">Cancel</button>
+            </div>
+          </form>
+        } @else if (placement()) {
+          <div class="row mt-placed">
+            <span class="mt-place-badge">{{ ordinalOnly() }}</span>
+            <span class="grow"><span class="muted small">Final placement</span><br><b>{{ placement() }}</b></span>
+            @if (staff()) { <button class="link-btn small" type="button" (click)="openPlacement()">Edit</button> }
+          </div>
+        } @else if (staff() && askPlacement()) {
+          <div class="row mt-placed ask">
+            <span class="grow"><b>Where did we finish?</b> <span class="muted small">Add the final placement, like 3rd in Gold, from the tournament site.</span></span>
+            <button class="btn sm" type="button" (click)="openPlacement()">Add final placement</button>
+          </div>
+        }
         @if (!view().totals.played) { <p class="muted" style="margin:0 0 6px">No scores yet. Results add up here as matches are entered.</p> } @else {
         <div class="mt-tiles">
           <div class="mt-tile"><span class="label">Matches</span><span class="mt-big tn">{{ rec(view().totals) }} <span>won–lost</span></span></div>
@@ -170,18 +198,46 @@ const MAX_SETS = 5;
             <span class="spacer"></span>
             <button class="btn sm primary" type="button" (click)="toggleEdit(d.date, d.rows)">Done</button>
           </div>
+          } @else if (planFor(d.date); as pl) {
+            @if (planEdit() === d.date) {
+              <form class="mt-plan-form" (submit)="$event.preventDefault(); savePlan(d.date)" [attr.aria-label]="'Plan for ' + day(d.date)">
+                <label class="am-label">What it'll be<input [value]="planForm().what" (input)="setPlan('what', $any($event.target).value)" placeholder="Gold or Silver"></label>
+                <div class="am-chips">@for (c of planChoices; track c) { <button type="button" class="chip" [attr.aria-pressed]="planForm().what === c" (click)="setPlan('what', c)">{{ c }}</button> }</div>
+                <div class="mt-three">
+                  <label>First match from<input [value]="planForm().from" (change)="setPlan('from', readTime($any($event.target).value) || $any($event.target).value)" placeholder="8:00 AM"></label>
+                  <label>to<input [value]="planForm().to" (change)="setPlan('to', readTime($any($event.target).value) || $any($event.target).value)" placeholder="9:00 AM"></label>
+                </div>
+                @if (planError()) { <p class="hint warn" role="alert">{{ planError() }}</p> }
+                <div class="row">
+                  <button class="btn primary sm" type="submit" [disabled]="busyPlan()">Save</button>
+                  @if (pl.saved) { <button class="btn ghost sm" type="button" (click)="clearPlan(d.date)" [disabled]="busyPlan()">Remove</button> }
+                  <button class="btn ghost sm" type="button" (click)="planEdit.set(null)">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <div class="mt-plan">
+                <div class="mt-plan-ic" aria-hidden="true">?</div>
+                <div class="grow">
+                  <b>{{ pl.what }}</b>
+                  <div class="small">Placed after {{ pl.after }}.@if (pl.window) { {{ pl.window }}. }</div>
+                  <div class="small muted">Matches show here once they're out.@if (staff()) { Add them with <b>Next round</b> or <b>Add matches</b>. }</div>
+                </div>
+                @if (staff()) { <button class="link-btn small" type="button" (click)="openPlan(d.date)">{{ pl.saved ? 'Edit' : 'Add the plan' }}</button> }
+              </div>
+            }
           } @else {
           <div class="table-wrap">
             <table class="mt-table">
               <thead><tr><th>#</th><th>Time</th><th>Court</th><th>Opponent</th><th>Set scores (us–them)</th><th>Sets</th><th>Result</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (x of merged(d.date, d.rows); track x.key) {
+                  @if (x.head) { <tr class="mt-phase"><th colspan="8" scope="colgroup">{{ x.head }}</th></tr> }
                   @if (x.work; as w) {
                     <tr class="mt-work" [class.mt-gone]="isDropped(w)">
                       <td class="tn c-n mt-no">{{ label(w, d.date) }}</td>
                       <td class="tn c-hide">@if (w.time) { {{ w.time }} } @else { <span class="muted">TBD</span> }</td>
                       <td class="c-hide">@if (w.court) { Ct {{ w.court }} } @else { <span class="muted">–</span> }</td>
-                      <td class="c-opp">@if (w.round) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe || w.ifPlace) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
+                      <td class="c-opp">@if (w.round && !sameAsHeading(w)) { <span class="mt-round">{{ w.round }}</span> }<span class="mt-kind work">We work</span> <b>{{ teamsOf(w) || 'Teams TBD' }}</b>@if (w.ifWe || w.ifPlace) { <span class="mt-if" [class.gone]="isDropped(w)">{{ isDropped(w) ? "Didn't happen" : ifText(w) }}</span> }
                         <div class="mt-meta muted small">{{ w.time || 'Time TBD' }}@if (w.court) { · Ct {{ w.court }} }</div></td>
                       <td colspan="3" class="c-sets"><span class="mt-grp" [class]="'mt-grp g-' + w.group">{{ groupLabel(w.group) }}</span>@if (w.auto) { <span class="muted small"> auto</span> }
                         @if (jobSummary(w); as js) { <div class="muted small">{{ js }}</div> }</td>
@@ -196,7 +252,7 @@ const MAX_SETS = 5;
                     <td class="tn c-n mt-no">{{ label(r.match, d.date) }}</td>
                     <td class="tn c-hide">@if (r.match?.time) { {{ r.match!.time }} } @else { <span class="muted">TBD</span> }</td>
                     <td class="c-hide">@if (r.match?.court) { Ct {{ r.match!.court }} } @else { <span class="muted">–</span> }</td>
-                    <td class="c-opp">@if (r.match?.round) { <span class="mt-round">{{ r.match!.round }}</span> }@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
+                    <td class="c-opp">@if (r.match?.round && !sameAsHeading(r.match!)) { <span class="mt-round">{{ r.match!.round }}</span> }@if (hasWork()) { <span class="mt-kind">We play</span> }@if (r.match?.opponent) { <b>{{ r.match!.opponent }}</b> } @else { <span class="muted">Opponent TBD</span> }
                       @if (r.match?.ifWe || r.match?.ifPlace) { <span class="mt-if">{{ ifText(r.match!) }}</span> }@if (r.dropped) { <span class="mt-if gone">Didn't happen</span> }
                       <div class="mt-meta muted small">{{ r.match?.time || 'Time TBD' }}@if (r.match?.court) { · Ct {{ r.match!.court }} }</div></td>
                     <td class="c-sets">
@@ -224,6 +280,9 @@ const MAX_SETS = 5;
               </tbody>
             </table>
           </div>
+          @if (staff() && !$first && openLater(d.date)) {
+            <p class="hint" style="margin:8px 0 0">Matches for {{ fmt(d.date, { weekday: 'long' }) }} not out yet? <button class="link-btn small" type="button" (click)="openPlan(d.date)">Add a plan</button> such as “Gold or Silver, placed after {{ fmt(days()[$index - 1], { weekday: 'long' }) }}”, with a first-match window. Families see it until the matches are in.</p>
+          }
           @if (canScore() && $first) { <p class="hint" style="margin:0">Tap <b>Edit</b> to type times, courts and opponents straight into the rows. @if (staff()) { <b>Add matches</b> adds them one at a time, a whole pool, or the next round.}</p> }
           }
         </div>
@@ -499,9 +558,98 @@ export class Matches implements OnDestroy {
       ...rows.filter((r) => show || !r.dropped).map((r, i) => ({ key: r.id, k: key(r.match?.time, i, r.match?.matchNo), row: r as DayRow | null, work: null as WorkMatch | null })),
       ...this.works().filter((w) => w.date === date && (show || !this.isDropped(w))).map((w, i) => ({ key: w.id, k: key(w.time, i + 0.5, w.matchNo), row: null, work: w }))
     ];
-    return out.sort((a, b) => a.k - b.k);
+    out.sort((a, b) => a.k - b.k);
+    // Headings: Pool 1 · Crossover · Gold bracket, each group where its first match comes.
+    // Rows nothing has been entered in yet go last, under "Not entered yet" when the others have headings.
+    const filled = out.filter((x) => x.work || x.row?.match), empty = out.filter((x) => !x.work && !x.row?.match);
+    const grouped = groupByPhase(filled, (x) => phaseOf(x.work ?? x.row?.match));
+    const heads = grouped.some((x) => x.head);
+    return [...grouped, ...empty.map((x, i) => ({ ...x, head: heads && i === 0 ? 'Not entered yet' : '' }))];
   }
   isDropped(x: Planned) { return dropped(this.doc(), x); }
+  /** A round label that only repeats its heading ("Crossover" under Crossover) isn't shown again. */
+  sameAsHeading(x: { round?: string; matchNo?: string; pool?: string }) {
+    const r = (x.round ?? '').trim().toLowerCase(), p = phaseOf(x).toLowerCase();
+    return !!r && (r === p || `${r} bracket` === p);
+  }
+
+  // ----- a later day whose matches aren't out yet ("Gold or Silver, placed after Saturday") -----
+  readonly readTime = readTime;
+  readonly planChoices = ['Gold or Silver', 'Gold, Silver or Bronze', 'Bracket play', 'Placed by Saturday\'s results'];
+  readonly planEdit = signal<string | null>(null);
+  readonly planForm = signal({ what: '', from: '', to: '' });
+  readonly planError = signal('');
+  readonly busyPlan = signal(false);
+  /** The placeholder for a later day with nothing entered yet; null when the day has matches (or it's day 1). */
+  planFor(date: string) {
+    const days = this.days();
+    const i = days.indexOf(date);
+    if (i < 1 || !dayIsOpen(this.doc(), date) || this.editing() === date) return null;
+    const p = this.doc()?.dayPlans?.[date];
+    // Without a saved plan the day keeps its empty rows (staff get a link to add one), unless staff are writing one.
+    if (!p && this.planEdit() !== date) return null;
+    return { what: p?.what || 'Bracket play', after: `${fmt(days[i - 1], { weekday: 'long' })}'s results`, window: windowText(p), saved: !!p };
+  }
+  /** A later day with nothing entered and no plan yet. */
+  openLater(date: string) { return this.days().indexOf(date) > 0 && dayIsOpen(this.doc(), date) && !this.doc()?.dayPlans?.[date]; }
+  readonly fmt = fmt;
+  setPlan(k: 'what' | 'from' | 'to', v: string) { this.planForm.update((f) => ({ ...f, [k]: v })); this.planError.set(''); }
+  openPlan(date: string) {
+    const p = this.doc()?.dayPlans?.[date];
+    this.planForm.set({ what: p?.what ?? 'Gold or Silver', from: p?.from ?? '', to: p?.to ?? '' });
+    this.planError.set('');
+    this.planEdit.set(date);
+  }
+  async savePlan(date: string) {
+    const f = this.planForm();
+    const bad = [f.from, f.to].find((t) => t && !readTime(t));
+    if (bad) { this.planError.set(`Use a time like 8:00 AM (not "${bad}").`); return; }
+    if (f.from && f.to && minutesOfDay(readTime(f.to))! < minutesOfDay(readTime(f.from))!) { this.planError.set('The window ends before it starts.'); return; }
+    this.busyPlan.set(true);
+    const ok = await this.store.setDayPlan(this.event().eid, date, { what: f.what.trim() || undefined, from: f.from || undefined, to: f.to || undefined }, `Plan saved for ${this.day(date)}`);
+    this.busyPlan.set(false);
+    if (ok) this.planEdit.set(null);
+  }
+  async clearPlan(date: string) {
+    this.busyPlan.set(true);
+    const ok = await this.store.setDayPlan(this.event().eid, date, null, 'Plan removed');
+    this.busyPlan.set(false);
+    if (ok) this.planEdit.set(null);
+  }
+
+  // ----- final placement ("3rd in Gold (13 Power)") -----
+  readonly bracketWords = ['Gold', 'Silver', 'Bronze', 'Copper', 'Platinum', 'Challenge', 'Flight 1', 'Flight 2'];
+  readonly placeChoices = Array.from({ length: 40 }, (_, i) => i + 1);
+  readonly placing = signal(false);
+  readonly busyPlace = signal(false);
+  readonly placeForm = signal({ place: 1, bracket: '', division: '', of: 0 });
+  readonly placement = computed(() => placementText(this.doc()?.placement));
+  readonly ordinalOnly = computed(() => { const p = this.doc()?.placement?.place; return p ? ordinal(p) : ''; });
+  /** Ask once the last day has come, or every match is played. */
+  readonly askPlacement = computed(() => {
+    const e = this.event();
+    return (e.endDate || e.date) <= today() || (this.view().totals.played > 0 && !this.view().totals.toPlay);
+  });
+  readonly placePreview = computed(() => { const f = this.placeForm(); return placementText({ place: f.place, bracket: f.bracket.trim() || undefined, division: f.division.trim() || undefined, of: f.of || undefined }); });
+  setPlace<K extends 'place' | 'bracket' | 'division' | 'of'>(k: K, v: { place: number; bracket: string; division: string; of: number }[K]) { this.placeForm.update((f) => ({ ...f, [k]: v })); }
+  openPlacement() {
+    const p = this.doc()?.placement;
+    this.placeForm.set({ place: p?.place ?? 1, bracket: p?.bracket ?? lastBracket(this.doc()), division: p?.division ?? (this.event().division ?? ''), of: p?.of ?? 0 });
+    this.placing.set(true);
+  }
+  async savePlacement() {
+    const f = this.placeForm();
+    this.busyPlace.set(true);
+    const ok = await this.store.setPlacement(this.event().eid, { place: f.place, bracket: f.bracket.trim() || undefined, division: f.division.trim() || undefined, of: f.of || undefined }, `Saved: ${this.placePreview()}`);
+    this.busyPlace.set(false);
+    if (ok) this.placing.set(false);
+  }
+  async clearPlacement() {
+    this.busyPlace.set(true);
+    const ok = await this.store.setPlacement(this.event().eid, null, 'Final placement removed');
+    this.busyPlace.set(false);
+    if (ok) this.placing.set(false);
+  }
   /** "If we win the Gold Quarterfinal", or "If we finish 2nd in R1P1" */
   ifText(x: Planned) {
     if (!x.ifWe) return ifText(this.doc(), x);
@@ -762,7 +910,7 @@ export class Matches implements OnDestroy {
     const finished = this.view().days.flatMap((d) => d.rows.map((r) => r.match).filter((m): m is Match => !!m?.result));
     return tournamentShare({
       team: this.store.teamName(), club: this.store.club()?.name, title: e.title, when: fmtRange(e.date, e.endDate),
-      totals: this.view().totals, matches: finished.map((m) => ({ opponent: m.opponent, sets: m.sets, result: m.result as Result })), colors: this.store.club()?.colors
+      totals: this.view().totals, placement: placementText(this.doc()?.placement), matches: finished.map((m) => ({ opponent: m.opponent, sets: m.sets, result: m.result as Result })), colors: this.store.club()?.colors
     });
   });
 }

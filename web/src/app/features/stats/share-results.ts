@@ -26,16 +26,16 @@ export function whiteLogo(): Promise<HTMLImageElement | null> {
 }
 
 /** One tournament's finished matches. */
-export function tournamentShare(o: { team: string; club?: string; title: string; when: string; totals: Totals; matches: { opponent?: string; sets: SetScore[]; result: Result }[]; colors?: { primary: string; accent: string } }): ShareCard {
+export function tournamentShare(o: { team: string; club?: string; title: string; when: string; totals: Totals; placement?: string; matches: { opponent?: string; sets: SetScore[]; result: Result }[]; colors?: { primary: string; accent: string } }): ShareCard {
   const rows = o.matches.map((m) => ({ label: m.opponent?.trim() || 'Opponent', detail: setText(m.sets), badge: m.result, tone: m.result === 'W' ? 'w' as const : 'l' as const }));
-  const sub = `sets ${o.totals.setsWon}–${o.totals.setsLost} · points ${pointDiff(o.totals)}`;
+  const sub = `${o.placement ? `Finished ${o.placement} · ` : ''}sets ${o.totals.setsWon}–${o.totals.setsLost} · points ${pointDiff(o.totals)}`;
   const text = [`${o.team} at ${o.title} (${o.when}): ${record(o.totals)}, ${sub}`, ...rows.map((r) => `${r.badge} ${r.detail} vs ${r.label}`), CREDIT].join('\n');
   return { kicker: [o.club, o.team].filter(Boolean).join(' · '), title: o.title, when: o.when, headline: record(o.totals), sub, rows, text, colors: o.colors };
 }
 
 /** The season: one row per tournament with a result. */
-export function seasonShare(o: { team: string; club?: string; label: string; totals: Totals; tournaments: { title: string; totals: Totals }[]; colors?: { primary: string; accent: string } }): ShareCard {
-  const rows = o.tournaments.map((t) => ({ label: t.title, detail: `sets ${t.totals.setsWon}–${t.totals.setsLost} · ${pointDiff(t.totals)}`, badge: record(t.totals), tone: t.totals.won > t.totals.lost ? 'w' as const : t.totals.won < t.totals.lost ? 'l' as const : 'n' as const }));
+export function seasonShare(o: { team: string; club?: string; label: string; totals: Totals; tournaments: { title: string; totals: Totals; placement?: string }[]; colors?: { primary: string; accent: string } }): ShareCard {
+  const rows = o.tournaments.map((t) => ({ label: t.title, detail: `${t.placement ? `${t.placement} · ` : ''}sets ${t.totals.setsWon}–${t.totals.setsLost} · ${pointDiff(t.totals)}`, badge: record(t.totals), tone: t.totals.won > t.totals.lost ? 'w' as const : t.totals.won < t.totals.lost ? 'l' as const : 'n' as const }));
   const sub = `sets ${o.totals.setsWon}–${o.totals.setsLost} · points ${pointDiff(o.totals)}`;
   const text = [`${o.team}, ${o.label}: ${record(o.totals)}, ${sub}`, ...rows.map((r) => `${r.label}: ${r.badge} (${r.detail})`), CREDIT].join('\n');
   return { kicker: [o.club, o.team].filter(Boolean).join(' · '), title: o.label, when: `${o.tournaments.length} tournament${o.tournaments.length === 1 ? '' : 's'}`, headline: record(o.totals), sub, rows, text, colors: o.colors };

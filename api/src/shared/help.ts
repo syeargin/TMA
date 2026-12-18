@@ -216,11 +216,11 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "follow-results", role: "parent", title: "Follow match results and share them",
     summary: "See every score as it's entered, the team's season record on Stats, and share a results picture.",
-    keywords: ["results", "scores", "score", "record", "stats", "standings", "wins", "losses", "share", "instagram", "picture", "season", "how did we do"],
+    keywords: ["results", "scores", "score", "record", "stats", "standings", "wins", "losses", "share", "instagram", "picture", "season", "how did we do", "placement", "finished", "place", "rank"],
     steps: [
       "Open the **Tournaments** tab, tap the tournament, then **Matches**. Each match shows the opponent, the set scores and the result as coaches enter them.",
-      "The **Tournament summary** adds up matches, sets and points, with a line for each day.",
-      "Open the **Stats** tab for the season: the record, the last 10 matches, each tournament, and how the team does in each set.",
+      "The **Tournament summary** adds up matches, sets and points, with a line for each day. Once coaches add it, the final placement shows at the top: \"3rd in Gold (13 Power)\".",
+      "Open the **Stats** tab for the season: the record, the last 10 matches, each tournament with where the team finished, and how the team does in each set.",
       "Tap **Share** (or **Share season**) to send a results picture and text to Messages, WhatsApp, Instagram or email. On a computer, copy the text or download the picture."
     ],
     tips: ["Shared results never include player names, times or courts."],
@@ -549,7 +549,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "crossovers", role: "staff", title: "Crossovers and day 2: matches that depend on how you do",
     summary: "Add what you play or work after pool play, by where you finish, and what comes after a match if you win or lose. Confirm the finish and the rest drops off.",
-    keywords: ["crossover", "crossovers", "day 2", "day two", "gold", "silver", "bracket", "finish", "standings", "1st", "2nd", "3rd", "future", "otto", "tournament site", "paste", "if we win", "if we lose", "if we finish", "R1P1", "match code", "TBD", "placeholder", "playoffs"],
+    keywords: ["crossover", "crossovers", "day 2", "day two", "gold", "silver", "bracket", "finish", "standings", "1st", "2nd", "3rd", "future", "otto", "tournament site", "paste", "placement", "final placement", "finished", "place", "rank", "plan", "placed after", "first match window", "pool 1", "headings", "if we win", "if we lose", "if we finish", "R1P1", "match code", "TBD", "placeholder", "playoffs"],
     steps: [
       "Open the tournament, then **Matches**, and tap **Next round**.",
       "Under **Comes after**, pick **Our finish in a pool**. Choose the pool (R1P1, say), how many teams are in it, and the sets.",
@@ -560,6 +560,9 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
     tips: [
       "Families see \"if we finish 2nd\" next to these rows on the friends and family page, and they drop off there too once you confirm.",
+      "Each day groups its matches under headings from the match codes or rounds: **Pool 1**, **Crossover**, **Gold bracket**.",
+      "Day 2 not out yet? Under the day, tap **Add a plan**: what it'll be (\"Gold or Silver\") and the first-match window. Families see \"Gold or Silver, placed after Saturday's results. First match 8:00–9:00 AM\" on the Matches tab, the friends and family page and the tournament packet until the matches are in.",
+      "When it's over, tap **Add final placement** in the **Tournament summary**: the place, the bracket, how many teams and the division. \"3rd in Gold (13 Power)\" shows on the tournament, the friends and family page, the weekly email's results and Stats.",
       "Ties in pool standings go by match wins, then set percentage, then points, so check the standings on the tournament site before you confirm."
     ],
     feature: "matches",

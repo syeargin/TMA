@@ -66,7 +66,14 @@ export type MatchDoc = {
   matches?: Record<string, Match>; slots?: Record<string, number>; scorekeeper?: string; work?: Record<string, WorkMatch>;
   /** Where we finished each pool, as staff confirmed it (pool → place, 1 = 1st). */
   finishes?: Record<string, number>;
+  /** A later day whose matches aren't known yet: "Gold or Silver, placed after Saturday", with a first-match window (by date). */
+  dayPlans?: Record<string, DayPlan>;
+  /** Where we finished the whole tournament, as staff entered it. */
+  placement?: Placement;
 };
+export type DayPlan = { what?: string; from?: string; to?: string };
+/** "3rd of 6 in Gold (13 Power)": place 1 = 1st; `of` = teams in the bracket or division, when known. */
+export type Placement = { place: number; bracket?: string; division?: string; of?: number };
 
 export const REF_SETS: RefSet[] = ["s1", "s2", "s3"];
 export const REF_JOBS = ["Book", "Score", "Libero", "Lines", "Off", "Playing"];
@@ -530,4 +537,71 @@ export function readFuture(text: string): { lines: FutureLine[]; skipped: string
 export function dayOfWeek(days: readonly string[], weekday: string): string {
   const i = WEEKDAYS.indexOf(weekday);
   return i < 0 ? "" : days.find((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === i) ?? "";
+}
+
+
+// ----- Round headings: Pool 1 · Crossover · Gold bracket -----
+
+const BRACKETS: Record<string, string> = { G: "Gold", S: "Silver", B: "Bronze", C: "Copper", P: "Platinum", D: "Diamond", E: "Emerald", R: "Ruby" };
+const BRACKET_WORDS = ["Gold", "Silver", "Bronze", "Copper", "Platinum", "Diamond", "Emerald", "Ruby", "Challenge", "Championship", "Consolation", "Flight"];
+/** The bracket a code or round label names: "R2GM5" → Gold, "Silver Quarterfinal" → Silver. */
+export function bracketOf(x: { matchNo?: string; round?: string } | null | undefined): string {
+  const c = readCode(x?.matchNo);
+  if (c && c.kind !== "P" && c.kind !== "X") return BRACKETS[c.kind[0]] ?? `Bracket ${c.kind}`;
+  const w = (x?.round ?? "").trim().split(/\s+/)[0] ?? "";
+  return BRACKET_WORDS.find((b) => b.toLowerCase() === w.toLowerCase()) ?? "";
+}
+/**
+ * The heading a match sits under on its day: its pool, the crossovers, or its bracket. From the match
+ * code first (R1P1M3, R1X3M1, R2GM5), then the pool, then the round label; "" when nothing says.
+ */
+export function phaseOf(x: { matchNo?: string; round?: string; pool?: string } | null | undefined): string {
+  const c = readCode(x?.matchNo);
+  if (c?.kind === "P") return `Pool ${c.group || ""}`.trim();
+  if (c?.kind === "X" || /crossover/i.test(x?.round ?? "")) return "Crossover";
+  const b = bracketOf(x);
+  if (b) return /bracket|flight/i.test(b) ? b : `${b} bracket`;
+  if (x?.pool) return poolName(x.pool);
+  const r = (x?.round ?? "").trim();
+  return /^pool\b/i.test(r) ? r : "";
+}
+
+// ----- Final placement -----
+
+/** "3rd in Gold (13 Power)", "1st of 12 (13 Open)", "5th". */
+export function placementText(p: Placement | undefined | null): string {
+  if (!p?.place) return "";
+  return `${ordinal(p.place)}${p.of ? ` of ${p.of}` : ""}${p.bracket ? ` in ${p.bracket}` : ""}${p.division ? ` (${p.division})` : ""}`;
+}
+/** The bracket we ended in: from the last match we played (by day, then time), if its code or round names one. */
+export function lastBracket(doc: MatchDoc | undefined): string {
+  const ms = Object.values(doc?.matches ?? {}).filter((m) => m.result && !dropped(doc, m))
+    .sort((a, b) => a.date.localeCompare(b.date) || (minutesOfDay(a.time) ?? 0) - (minutesOfDay(b.time) ?? 0) || a.n - b.n);
+  return bracketOf(ms.at(-1));
+}
+/** A day with nothing entered yet (no match, no work match): where the day 2 plan shows. */
+export function dayIsOpen(doc: MatchDoc | undefined, date: string): boolean {
+  return !Object.values(doc?.matches ?? {}).some((m) => m.date === date && (m.opponent || m.time || m.matchNo || m.round || m.result))
+    && !Object.values(doc?.work ?? {}).some((w) => w.date === date);
+}
+/** "First match 8:00–9:00 AM", "First match from 8:00 AM", "" when no window. */
+export function windowText(p: DayPlan | undefined | null): string {
+  if (!p?.from && !p?.to) return "";
+  if (p.from && p.to) {
+    const [a, b] = [p.from, p.to].map((t) => /^(.+) (AM|PM)$/.exec(t));
+    return a && b && a[2] === b[2] ? `First match ${a[1]}–${p.to}` : `First match ${p.from}–${p.to}`;
+  }
+  return p.from ? `First match from ${p.from}` : `First match by ${p.to}`;
+}
+/**
+ * Rows already in time order, grouped under their headings (each group where its first row comes),
+ * with `head` set on the first row of each group. No headings when nothing names a pool, crossover or bracket.
+ */
+export function groupByPhase<T>(rows: readonly T[], phase: (r: T) => string): (T & { head: string })[] {
+  const ph = (r: T) => phase(r) || "Other matches";
+  if (!rows.some((r) => phase(r))) return rows.map((r) => ({ ...r, head: "" }));
+  const first = new Map<string, number>();
+  rows.forEach((r, i) => { if (!first.has(ph(r))) first.set(ph(r), i); });
+  const out = rows.map((r, i) => ({ r, i })).sort((a, b) => first.get(ph(a.r))! - first.get(ph(b.r))! || a.i - b.i).map((x) => x.r);
+  return out.map((r, i) => ({ ...r, head: i === 0 || ph(out[i - 1]) !== ph(r) ? ph(r) : "" }));
 }

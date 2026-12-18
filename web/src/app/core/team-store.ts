@@ -12,7 +12,7 @@ import type { Agenda, Announcement, AnnouncementInput, Handbook, Settings, Task,
 import { duesFor, fundStats } from './money';
 import { fullName } from './me.service';
 import type { PatternSuggestion } from './series';
-import { tournamentDays, type MatchDoc } from '@shared/matches';
+import { tournamentDays, type DayPlan, type MatchDoc, type Placement } from '@shared/matches';
 import { ScheduleItem, buildItems, countsFor, rsvpOf, untimedPractices, type Counts } from './schedule';
 import { answeredAny, dayAnswer, dayKey, isSplit, summarize, type AttendanceRecord, type PlayerMark, type Summary } from '@shared/attendance';
 import { today } from './dates';
@@ -422,6 +422,8 @@ export class TeamStore implements OnDestroy {
   }
   deleteMatch(eid: string, mid: string, dependents: 'keep' | 'delete', done = 'Match deleted') { return this.save(done, (t) => this.api.deleteMatch(t, eid, mid, dependents)); }
   setFinish(eid: string, pool: string, place: number | null, done: string) { return this.save(done, (t) => this.api.setFinish(t, eid, pool, place)); }
+  setDayPlan(eid: string, date: string, plan: DayPlan | null, done: string) { return this.save(done, (t) => this.api.setDayPlan(t, eid, date, plan)); }
+  setPlacement(eid: string, placement: Placement | null, done: string) { return this.save(done, (t) => this.api.setPlacement(t, eid, placement)); }
   addMatches(eid: string, b: AddMatches, done: string) { return this.save(done, (t) => this.api.addMatches(t, eid, b)); }
   private patchMatches(eid: string, fn: (d: MatchDoc) => MatchDoc) {
     const b = this.bundle();

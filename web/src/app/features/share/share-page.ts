@@ -21,14 +21,15 @@ import type { PublicRow, PublicShare } from '../../core/models';
             <div class="share-sub">{{ v.title }} · {{ fmtRange(v.date, v.endDate) }}</div>
           } @else {
             <h1>{{ v.title }}</h1>
-            <div class="share-sub">{{ fmtRange(v.date, v.endDate) }}@if (v.record && v.record.won + v.record.lost) { · <b>{{ v.record.won }}–{{ v.record.lost }}</b> so far }</div>
+            <div class="share-sub">{{ fmtRange(v.date, v.endDate) }}@if (v.placement) { · <b>Finished {{ v.placement }}</b> }@if (v.record && v.record.won + v.record.lost) { · <b>{{ v.record.won }}–{{ v.record.lost }}</b>@if (!v.placement) { so far } }</div>
           }
         </header>
 
         @if (v.over) {
           <section class="card pad share-over">
             <b>This tournament is over.</b>
-            @if (v.kind === 'tournament' && v.record) { {{ v.team }} went {{ v.record.won }}–{{ v.record.lost }}. }
+            @if (v.kind === 'tournament' && v.placement) { {{ v.team }} finished <b>{{ v.placement }}</b>@if (v.record) {, {{ v.record.won }}–{{ v.record.lost }}}. }
+            @else if (v.kind === 'tournament' && v.record) { {{ v.team }} went {{ v.record.won }}–{{ v.record.lost }}. }
             <div class="muted small" style="margin-top:4px">Thanks for following along.</div>
           </section>
         } @else if (v.kind === 'tournament') {
@@ -56,6 +57,7 @@ import type { PublicRow, PublicShare } from '../../core/models';
             <section class="card share-list">
               @if (d.pool) { <div class="share-lbl" style="padding:10px 14px 0">Pool {{ d.pool }}</div> }
               @for (r of d.rows; track r.id) {
+                @if (r.head) { <div class="share-lbl share-phase">{{ r.head }}</div> }
                 <div class="share-row" [class.work]="r.work" [class.next]="r.id === v.next">
                   <div class="share-time">{{ r.time || 'TBD' }}<div class="muted small">@if (r.court) { Ct {{ r.court }} }</div></div>
                   <div class="grow">
@@ -67,7 +69,11 @@ import type { PublicRow, PublicShare } from '../../core/models';
                   @else if (r.id === v.next) { <span class="pill p-mute">Up next</span> }
                 </div>
               } @empty {
-                <div class="empty">The match schedule isn't in yet. Check back closer to the day.</div>
+                @if (v.plans?.[d.date]; as pl) {
+                  <div class="share-plan"><b>{{ pl.what || 'Bracket play' }}</b><div class="small">Placed after {{ prevDay(d.date) }}'s results.@if (pl.window) { {{ pl.window }}. }</div><div class="muted small">Matches show here once they're out.</div></div>
+                } @else {
+                  <div class="empty">The match schedule isn't in yet. Check back closer to the day.</div>
+                }
               }
             </section>
           } @else {
@@ -124,6 +130,8 @@ export class SharePage {
   readonly fmtRange = fmtRange;
   readonly nonEmpty = (s: string) => !!s;
 
+  /** The day before, for "placed after Saturday's results". */
+  prevDay(date: string) { const v = this.view(); const ds = v?.kind === 'tournament' ? v.days.map((d) => d.date) : []; const i = ds.indexOf(date); return i > 0 ? fmt(ds[i - 1], { weekday: 'long' }) : 'the first day'; }
   readonly dayCount = computed(() => { const v = this.view(); return v?.kind === 'tournament' ? v.days.length : 0; });
   /** The day picked, else today if it's a tournament day, else the first. */
   readonly dayIndex = computed(() => {

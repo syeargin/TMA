@@ -1,6 +1,6 @@
 import { Component, ViewEncapsulation, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { pointDiff, record, seasonMatches, seasonStats, setText, tournamentDays, tournamentView, type Totals } from '@shared/matches';
+import { placementText, pointDiff, record, seasonMatches, seasonStats, setText, tournamentDays, tournamentView, type Totals } from '@shared/matches';
 import { addDays, fmt, fmtRange, today } from '../../core/dates';
 import { TeamStore } from '../../core/team-store';
 import { ShareResults, seasonShare } from './share-results';
@@ -58,19 +58,20 @@ type Range = 'season' | '30d';
         <div class="card-b">
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Tournament</th><th>Dates</th><th>Matches</th><th>Win share</th><th>Sets</th><th>Points</th></tr></thead>
+              <thead><tr><th>Tournament</th><th>Dates</th><th>Finish</th><th>Matches</th><th>Win share</th><th>Sets</th><th>Points</th></tr></thead>
               <tbody>
                 @for (t of byTournament(); track t.eid) {
                   <tr>
                     <td><a [routerLink]="['/teams', store.teamId(), 'tournaments', t.eid, 'matches']"><b>{{ t.title }}</b></a>@if (t.totals.toPlay && t.current) { <div class="small muted">In progress · {{ t.totals.toPlay }} to play</div> }</td>
                     <td class="tn">{{ t.when }}</td>
+                    <td>@if (t.placement) { <span class="st-place">{{ t.placement }}</span> } @else { <span class="muted">–</span> }</td>
                     <td><span class="st-rec tn" [class.up]="t.totals.won > t.totals.lost" [class.even]="t.totals.won === t.totals.lost" [class.down]="t.totals.won < t.totals.lost">{{ rec(t.totals) }}</span></td>
                     <td><div class="st-bar" role="img" [attr.aria-label]="share(t.totals) + '% of matches won'"><i [style.width.%]="share(t.totals)"></i></div></td>
                     <td class="tn">{{ t.totals.setsWon }}–{{ t.totals.setsLost }}</td>
                     <td class="tn">{{ diff(t.totals) }}</td>
                   </tr>
                 }
-                <tr><td><b>{{ range() === 'season' ? 'Season' : 'Total' }}</b></td><td></td><td class="tn"><b>{{ rec(stats().totals) }}</b></td><td></td><td class="tn"><b>{{ stats().totals.setsWon }}–{{ stats().totals.setsLost }}</b></td><td class="tn"><b>{{ diff(stats().totals) }}</b></td></tr>
+                <tr><td><b>{{ range() === 'season' ? 'Season' : 'Total' }}</b></td><td></td><td></td><td class="tn"><b>{{ rec(stats().totals) }}</b></td><td></td><td class="tn"><b>{{ stats().totals.setsWon }}–{{ stats().totals.setsLost }}</b></td><td class="tn"><b>{{ diff(stats().totals) }}</b></td></tr>
               </tbody>
             </table>
           </div>
@@ -138,7 +139,7 @@ export class Stats {
         const t = seasonStats(this.inRange().filter((m) => m.eid === e.eid && m.date >= from)).totals;
         totals = { ...t, toPlay: view.totals.toPlay };
       }
-      return { eid: e.eid, title: e.title, when: fmtRange(e.date, e.endDate), totals, current: (e.endDate || e.date) >= today() };
+      return { eid: e.eid, title: e.title, when: fmtRange(e.date, e.endDate), totals, current: (e.endDate || e.date) >= today(), placement: placementText(this.store.matches()[e.eid]?.placement) };
     }).reverse();
   });
   readonly inProgress = computed(() => this.byTournament().filter((t) => t.current && t.totals.toPlay).length);
@@ -154,7 +155,7 @@ export class Stats {
     team: this.store.teamName(), club: this.store.club()?.name,
     label: this.range() === 'season' ? (this.store.settings()?.season ? `${this.store.settings()!.season} season` : 'This season') : 'Last 30 days',
     totals: this.stats().totals,
-    tournaments: [...this.byTournament()].reverse().map((t) => ({ title: t.title, totals: t.totals })),
+    tournaments: [...this.byTournament()].reverse().map((t) => ({ title: t.title, totals: t.totals, placement: t.placement })),
     colors: this.store.club()?.colors
   }));
 }
