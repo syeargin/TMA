@@ -34,6 +34,18 @@ export const SOURCE_LABELS: Record<Source, string> = {
 export const DEVICES = ["phone", "tablet", "computer"] as const;
 export type Device = (typeof DEVICES)[number];
 
+/**
+ * Freezes: times a page stopped answering taps for FREEZE_MS or more (site admin › Health). The site
+ * says what was going on just before, so we can tell a live update from typing from coming back to the tab.
+ */
+export const FREEZE_MS = 500;
+export const FREEZE_CAUSES = ["returning", "live", "save", "input", "loading", "timer", "drawing"] as const;
+export type FreezeCause = (typeof FREEZE_CAUSES)[number];
+export const FREEZE_CAUSE_LABELS: Record<FreezeCause, string> = {
+  returning: "Coming back to the page", live: "A live update from someone else", save: "Reloading after a save",
+  input: "A tap or typing", loading: "Handling data that just arrived", timer: "Scheduled work (timers, page updates)", drawing: "Drawing the page"
+};
+
 /** Things people do, counted when the request succeeds. */
 export const ACTIONS = ["answers", "events", "announcements", "payments", "attendance", "scores", "meals", "shares"] as const;
 export type Action = (typeof ACTIONS)[number];

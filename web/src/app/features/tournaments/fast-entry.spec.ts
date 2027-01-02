@@ -133,11 +133,28 @@ describe('typing into the Matches table', () => {
   }
   const input = (v: string) => ({ target: Object.assign(document.createElement('input'), { value: v }) }) as unknown as Event;
 
+  it('works out the rows once per change, not on every redraw while typing', () => {
+    const { c, f } = table();
+    const rows = c.view().days[0].rows;
+    const before = c.rowsFor(day);
+    expect(before.length).toBeGreaterThan(0);
+    c.toggleEdit(day, rows);
+    f.detectChanges();
+    const editing = c.editRowsFor(day);
+    c.cellState.set({ x: '✓ Saved' });
+    c.planForm.set({ what: 'Gold', from: '', to: '' });
+    f.detectChanges();
+    expect(c.rowsFor(day)).toBe(before);
+    expect(c.editRowsFor(day)).toBe(editing);
+    expect(editing.map((x) => x.key)).toEqual(c.editRows(day).map((x) => x.key));
+    expect(c.editRowsFor('2099-01-01')).toEqual([]);
+  });
+
   it('guesses the next row from the one above and saves a new row with those guesses', async () => {
     const { store, c } = table();
     const rows = c.view().days[0].rows;
     c.toggleEdit(day, rows);
-    const er = c.editRows(day, rows);
+    const er = c.editRows(day);
     expect(er[1].guess).toEqual({ time: '10:00 AM', court: '6' });
     await c.cellPlay(day, er[1].row!, 'opponent', input('Coastal 13 Red'), er[1].guess);
     expect(store.saveMatchSchedule).toHaveBeenCalledWith('wc', `${day}-2`, { opponent: 'Coastal 13 Red', time: '10:00 AM', court: '6', format: 2 });
@@ -148,7 +165,7 @@ describe('typing into the Matches table', () => {
     const { store, c } = table();
     const rows = c.view().days[0].rows;
     c.toggleEdit(day, rows);
-    const r1 = c.editRows(day, rows)[0];
+    const r1 = c.editRows(day)[0];
     const ev = input('930');
     await c.cellPlay(day, r1.row!, 'time', ev, r1.guess);
     expect((ev.target as HTMLInputElement).value).toBe('9:30 AM');
@@ -202,7 +219,7 @@ describe('match numbers and deleting', () => {
     const { store, c } = table();
     const rows = c.view().days[0].rows;
     c.toggleEdit(day, rows);
-    const r3 = c.editRows(day, rows).find((x) => x.key === `${day}-3`)!;
+    const r3 = c.editRows(day).find((x) => x.key === `${day}-3`)!;
     await c.cellPlay(day, r3.row!, 'matchNo', input('P8 6'), r3.guess);
     expect(store.saveMatchSchedule).toHaveBeenCalledWith('wc', `${day}-3`, { matchNo: '6', pool: '8' });
   });
@@ -213,7 +230,7 @@ describe('match numbers and deleting', () => {
       const { store, c } = table();
       const rows = c.view().days[0].rows;
       c.toggleEdit(day, rows);
-      const list = c.editRows(day, rows);
+      const list = c.editRows(day);
       const plain = list.find((x) => x.key === `${day}-3`)!;
       c.askDelete(plain, day);
       expect(c.pendingDel()[plain.key].label).toContain('vs Lakeside 13 Gold');

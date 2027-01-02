@@ -177,6 +177,31 @@ describe("counting", () => {
     expect((await owner("GET", "/admin/health", undefined, { period: "30d" })).body.points).toHaveLength(30);
   });
 
+  it("counts freezes by page, device and what came just before, and shows the longest", async () => {
+    const fz = (body: Record<string, unknown>) => call("POST", "/usage/events", MIA, { kind: "freeze", area: "matches", device: "phone", cause: "live", ms: 900, ...body });
+    expect((await fz({})).status).toBe(204);
+    expect((await fz({ ms: 2400 })).status).toBe(204);
+    expect((await fz({ cause: "input", ms: 600, device: "computer" })).status).toBe(204);
+    expect((await call("POST", "/public/usage", null, { kind: "freeze", area: "help", device: "tablet", cause: "drawing", ms: 700 })).status).toBe(204);
+    // Too short to be a freeze, a cause we don't know, or a team page without signing in.
+    expect((await fz({ ms: 100 })).status).toBe(400);
+    expect((await fz({ cause: "aliens" })).status).toBe(400);
+    expect((await call("POST", "/public/usage", null, { kind: "freeze", area: "matches", device: "phone", cause: "live", ms: 900 })).status).toBe(400);
+
+    const s = L.stamp();
+    const row = (await rows(`HEALTH#${s.month}`)).find((r) => r.SK === `D#${s.dd}#FZ#phone#matches#live`)!;
+    expect(row).toMatchObject({ n: 2, ms: 3300, max: 2400 });
+
+    const b = (await owner("GET", "/admin/health", undefined, { period: "24h" })).body;
+    expect(b.freezeMs).toBe(U.FREEZE_MS);
+    expect(b.freezes[0]).toMatchObject({ area: "matches", label: "Tournament › Matches", n: 3, phones: 2, longest: 2400, average: 1300 });
+    expect(b.freezes[0].causes).toEqual([
+      { cause: "live", label: "A live update from someone else", n: 2 },
+      { cause: "input", label: "A tap or typing", n: 1 }
+    ]);
+    expect(b.freezes.map((f: any) => f.area)).toContain("help");
+  });
+
   it("forgets the day someone last opened a team when they leave it", async () => {
     expect((await owner("DELETE", `/teams/${T}/members/${MIA}`)).status).toBe(204);
     expect((await rows(`SEEN#${T}`)).map((s) => s.SK)).toEqual([COACH]);

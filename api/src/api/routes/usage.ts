@@ -12,12 +12,12 @@ import { getControlsMany } from "../../lib/club-controls.js";
 import { isExpired } from "../../lib/invites.js";
 import { buildItems } from "../../lib/comms/schedule.js";
 import {
-  countAction, countBrowserError, countView, dailyRows, noteRelease, plusDays, quietly, releases, seenRows, stamp, weekOf, weeklyRows, type Row
+  countAction, countBrowserError, countFreeze, countView, dailyRows, noteRelease, plusDays, quietly, releases, seenRows, stamp, weekOf, weeklyRows, type Row
 } from "../../lib/usage.js";
 import { effectiveFeatures, isOn, type Feature, type FeatureMap } from "../../shared/features.js";
 import {
-  ACTION_LABELS, ACTIONS, AREA_LABELS, AREAS, DEVICES, LOAD_BUCKETS, p95, PUBLIC_AREAS, SOURCE_LABELS, SOURCES, TEAM_AREAS,
-  type Action, type Area, type Period, type TeamArea
+  ACTION_LABELS, ACTIONS, AREA_LABELS, AREAS, DEVICES, FREEZE_CAUSE_LABELS, FREEZE_CAUSES, FREEZE_MS, LOAD_BUCKETS, p95, PUBLIC_AREAS, SOURCE_LABELS, SOURCES, TEAM_AREAS,
+  type Action, type Area, type FreezeCause, type Period, type TeamArea
 } from "../../shared/usage.js";
 import { requirePlatformAdmin } from "../context.js";
 import { badRequest, json } from "../http.js";
@@ -39,7 +39,10 @@ const viewSchema = z.object({
 }).strict();
 const errorSchema = z.object({ kind: z.literal("error"), area: z.enum(AREAS) }).strict();
 const shareSchema = z.object({ kind: z.literal("share"), teamId: z.string().regex(ID) }).strict();
-const eventSchema = z.discriminatedUnion("kind", [viewSchema, errorSchema, shareSchema]);
+const freezeSchema = z.object({
+  kind: z.literal("freeze"), area: z.enum(AREAS), device: z.enum(DEVICES), cause: z.enum(FREEZE_CAUSES), ms: z.number().min(FREEZE_MS).max(120_000)
+}).strict();
+const eventSchema = z.discriminatedUnion("kind", [viewSchema, errorSchema, shareSchema, freezeSchema]);
 
 function parse(raw: string | null): z.infer<typeof eventSchema> {
   let data: unknown;
@@ -61,6 +64,7 @@ async function teamFor(sub: string, teamId: string | undefined): Promise<{ clubI
 
 async function record(e: z.infer<typeof eventSchema>, sub: string) {
   if (e.kind === "error") return countBrowserError(e.area);
+  if (e.kind === "freeze") return countFreeze(e);
   if (e.kind === "share") {
     const t = await teamFor(sub, e.teamId);
     if (t) await countAction(t.clubId, t.teamId, "shares");
@@ -294,8 +298,21 @@ async function health(period: "24h" | "7d" | "30d", at = new Date()) {
   // Requests per hour (per day for 30 days).
   const hourly = new Map<string, { n: number; err: number }>();
   const errors = new Map<string, { area: string; where: "server" | "browser"; n: number; lastAt: string }>();
+  const freezes = new Map<string, { area: string; label: string; n: number; phones: number; ms: number; longest: number; lastAt: string; causes: Map<FreezeCause, number> }>();
   for (const r of rows) {
     const p = parts(r);
+    if (p[2] === "FZ") {
+      const [device, area, cause] = p.slice(3) as [string, Area, FreezeCause];
+      const f = freezes.get(area) ?? { area, label: AREA_LABELS[area] ?? area, n: 0, phones: 0, ms: 0, longest: 0, lastAt: "", causes: new Map() };
+      f.n += n(r); f.ms += n(r, "ms");
+      if (device === "phone") f.phones += n(r);
+      f.longest = Math.max(f.longest, n(r, "max"));
+      f.causes.set(cause, (f.causes.get(cause) ?? 0) + n(r));
+      const last = String(r.lastAt ?? "");
+      if (last > f.lastAt) f.lastAt = last;
+      freezes.set(area, f);
+      continue;
+    }
     if (p[2] === "H") {
       const k = period === "30d" ? r.date : `${r.date}T${p[3]}`;
       const h = hourly.get(k) ?? { n: 0, err: 0 };
@@ -372,7 +389,12 @@ async function health(period: "24h" | "7d" | "30d", at = new Date()) {
     mail: { ...mail, deliveredPct: mail.sent ? Math.round((mail.delivered / mail.sent) * 1000) / 10 : null },
     feeds: { failing: perTeam.filter((x) => x.failing).map((x) => ({ teamId: x.t.teamId, name: x.t.name })) },
     liveNow: perTeam.reduce((a, x) => a + x.conns, 0),
-    points, errors: [...errors.values()].sort((a, b) => b.n - a.n).slice(0, 10), slowest, releases: releaseRows
+    points, errors: [...errors.values()].sort((a, b) => b.n - a.n).slice(0, 10), slowest, releases: releaseRows,
+    freezeMs: FREEZE_MS,
+    freezes: [...freezes.values()].sort((a, b) => b.n - a.n).slice(0, 10).map(({ causes, ms, ...f }) => ({
+      ...f, average: f.n ? Math.round(ms / f.n) : 0,
+      causes: [...causes.entries()].sort((a, b) => b[1] - a[1]).map(([cause, n]) => ({ cause, label: FREEZE_CAUSE_LABELS[cause] ?? cause, n }))
+    }))
   };
 }
 

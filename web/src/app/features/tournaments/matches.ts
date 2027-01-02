@@ -145,7 +145,7 @@ const MAX_SETS = 5;
             <table class="mt-table mt-edit">
               <thead><tr><th>Match #</th><th>Time</th><th>Court</th><th>Kind</th><th>Opponent</th><th>Sets</th><th><span class="sr-only">Saved</span></th><th><span class="sr-only">Delete</span></th></tr></thead>
               <tbody>
-                @for (x of editRows(d.date, d.rows); track x.key; let i = $index) {
+                @for (x of editRowsFor(d.date); track x.key; let i = $index) {
                   @if (pendingDel()[x.key]; as p) {
                     <tr class="mt-deleted"><td colspan="8"><span class="muted">Deleted · {{ p.label }}</span><button class="link-btn small" style="margin-left:10px" type="button" (click)="undoDelete(x.key)">Undo</button></td></tr>
                   } @else if (confirmDel()?.key === x.key) {
@@ -198,7 +198,7 @@ const MAX_SETS = 5;
             <span class="spacer"></span>
             <button class="btn sm primary" type="button" (click)="toggleEdit(d.date, d.rows)">Done</button>
           </div>
-          } @else if (planFor(d.date); as pl) {
+          } @else if (plans().get(d.date); as pl) {
             @if (planEdit() === d.date) {
               <form class="mt-plan-form" (submit)="$event.preventDefault(); savePlan(d.date)" [attr.aria-label]="'Plan for ' + day(d.date)">
                 <label class="am-label">What it'll be<input [value]="planForm().what" (input)="setPlan('what', $any($event.target).value)" placeholder="Gold or Silver"></label>
@@ -230,7 +230,7 @@ const MAX_SETS = 5;
             <table class="mt-table">
               <thead><tr><th>#</th><th>Time</th><th>Court</th><th>Opponent</th><th>Set scores (us–them)</th><th>Sets</th><th>Result</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
-                @for (x of merged(d.date, d.rows); track x.key) {
+                @for (x of rowsFor(d.date); track x.key) {
                   @if (x.head) { <tr class="mt-phase"><th colspan="8" scope="colgroup">{{ x.head }}</th></tr> }
                   @if (x.work; as w) {
                     <tr class="mt-work" [class.mt-gone]="isDropped(w)">
@@ -549,6 +549,21 @@ export class Matches implements OnDestroy {
   /** Teams already typed on this tournament (opponents and work matches), for the team pickers. */
   readonly knownTeams = computed(() => [...new Set([...Object.values(this.doc()?.matches ?? {}).map((m) => m.opponent ?? ''), ...this.works().flatMap((w) => w.teams)].map((t) => t.trim()).filter(Boolean))].sort());
   /** One day's rows, playing and working, in time order (rows without a time keep their place). */
+  /**
+   * Each day's rows, worked out once when the matches change, not on every redraw: the template asks
+   * for them while typing, and a long tournament has a lot of rows (this was a cause of freezes).
+   */
+  readonly byDay = computed(() => new Map(this.view().days.map((d) => [d.date, this.merged(d.date, d.rows)])));
+  rowsFor(date: string) { return this.byDay().get(date) ?? []; }
+  /** The day being edited, in the order it had when Edit was tapped. */
+  private readonly editList = computed(() => {
+    const date = this.editing();
+    const d = date ? this.view().days.find((x) => x.date === date) : undefined;
+    return d ? { date: d.date, rows: this.editRows(d.date) } : null;
+  });
+  editRowsFor(date: string) { const e = this.editList(); return e?.date === date ? e.rows : []; }
+  readonly plans = computed(() => new Map(this.days().map((d) => [d, this.planFor(d)])));
+
   merged(date: string, rows: DayRow[]) {
     // By time, then the sheet's match number; rows without a time keep their place at the end.
     const key = (t: string | undefined, i: number, no?: string) => (minutesOfDay(t) ?? 10000 + i) + numberKey(no) / 1e7;
@@ -566,7 +581,14 @@ export class Matches implements OnDestroy {
     const heads = grouped.some((x) => x.head);
     return [...grouped, ...empty.map((x, i) => ({ ...x, head: heads && i === 0 ? 'Not entered yet' : '' }))];
   }
-  isDropped(x: Planned) { return dropped(this.doc(), x); }
+  /** Remembered per version of the matches, so each row's text is worked out once. */
+  private readonly memo = computed(() => { this.doc(); return { dropped: new WeakMap<object, boolean>(), ifText: new WeakMap<object, string>() }; });
+  isDropped(x: Planned) {
+    const m = this.memo().dropped;
+    let v = m.get(x);
+    if (v === undefined) { v = dropped(this.doc(), x); m.set(x, v); }
+    return v;
+  }
   /** A round label that only repeats its heading ("Crossover" under Crossover) isn't shown again. */
   sameAsHeading(x: { round?: string; matchNo?: string; pool?: string }) {
     const r = (x.round ?? '').trim().toLowerCase(), p = phaseOf(x).toLowerCase();
@@ -652,6 +674,12 @@ export class Matches implements OnDestroy {
   }
   /** "If we win the Gold Quarterfinal", or "If we finish 2nd in R1P1" */
   ifText(x: Planned) {
+    const m = this.memo().ifText;
+    let v = m.get(x);
+    if (v === undefined) { v = this.ifTextOf(x); m.set(x, v); }
+    return v;
+  }
+  private ifTextOf(x: Planned) {
     if (!x.ifWe) return ifText(this.doc(), x);
     const d = x.after ? this.doc()?.matches?.[x.after] : undefined;
     const what = d?.round ? `the ${d.round}` : d?.opponent ? `vs ${d.opponent}` : d ? (d.matchNo ? d.matchNo : `match ${d.n}`) : 'the match before';
@@ -699,10 +727,10 @@ export class Matches implements OnDestroy {
     this.editing.set(date);
   }
   /** The rows in their order when Edit was tapped (new ones at the end), each with a guessed time and court. */
-  editRows(date: string, rows: DayRow[]) {
+  editRows(date: string) {
     const order = this.editOrder();
     const pos = (k: string, i: number) => { const j = order.indexOf(k); return j < 0 ? 1000 + i : j; };
-    const list = this.merged(date, rows).map((x, i) => ({ ...x, p: pos(x.key, i) })).sort((a, b) => a.p - b.p);
+    const list = this.rowsFor(date).map((x, i) => ({ ...x, p: pos(x.key, i) })).sort((a, b) => a.p - b.p);
     let last: number | null = null, court = '';
     return list.map((x) => {
       const time = x.work ? x.work.time : x.row?.match?.time;

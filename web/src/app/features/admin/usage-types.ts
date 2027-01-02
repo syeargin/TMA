@@ -38,4 +38,7 @@ export interface HealthReport {
   errors: { area: string; where: 'server' | 'browser'; n: number; lastAt: string }[];
   slowest: { area: string; label: string; p95: number; loads: number }[];
   releases: { commit: string; at: string; errorsAfter: number }[];
+  /** Pages that stopped answering for freezeMs or more, most often first. Older API responses leave these out. */
+  freezeMs?: number;
+  freezes?: { area: string; label: string; n: number; phones: number; average: number; longest: number; lastAt: string; causes: { cause: string; label: string; n: number }[] }[];
 }

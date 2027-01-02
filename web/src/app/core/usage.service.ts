@@ -3,6 +3,7 @@ import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { PUBLIC_AREAS, type Area, type Device, type Source } from '@shared/usage';
 import { ApiService } from './api.service';
 import { APP_CONFIG } from './config';
+import { FreezeMonitor } from './freeze-monitor';
 
 /** Which page a site URL is, for the usage counts: /teams/t/roster/attendance → "attendance". */
 export function areaOf(url: string): { area: Area; teamId?: string } {
@@ -78,6 +79,11 @@ export class UsageService {
     });
     window.addEventListener('error', (e) => { if (!e.filename || e.filename.startsWith(location.origin)) this.error(); });
     window.addEventListener('unhandledrejection', () => this.error());
+    // Times the page stopped answering: which page, how long and what came just before (totals only).
+    this.injector.get(FreezeMonitor).start((f) => {
+      const { area } = areaOf(this.router.url);
+      this.send(isPublic(area) ? '/public/usage' : '/usage/events', { kind: 'freeze', area, device: deviceOf(), cause: f.cause, ms: Math.min(f.ms, 120_000) });
+    });
   }
 
   /** Results shared from a team (Stats or a tournament's Matches). */

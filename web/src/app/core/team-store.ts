@@ -7,6 +7,7 @@ import { clubAllows, FEATURES, Feature, isOn, type ClubFeature } from '@shared/f
 import { ApiError, ApiService, type AddMatches, type MatchSchedule, type PlanItemBody } from './api.service';
 import { explain } from './errors';
 import { LiveService } from './live.service';
+import { FreezeMonitor } from './freeze-monitor';
 import { playbookOf, type DayType, type Playbook, type Wave } from '@shared/dayplans';
 import type { Agenda, Announcement, AnnouncementInput, Handbook, Settings, Task, LedgerEntry, Meal, Member, MoneyKind, Occurrence, Payment, Player, RefAssign, Rsvp, TeamBundle, TeamEvent, Travel } from './models';
 import { duesFor, fundStats } from './money';
@@ -49,6 +50,7 @@ export type AttendanceScope = 'practices' | 'tournaments' | 'all';
 export class TeamStore implements OnDestroy {
   private readonly api = inject(ApiService);
   private readonly live = inject(LiveService);
+  private readonly freeze = inject(FreezeMonitor);
   private readonly toast = inject(ToastService);
   private readonly subs = new Subscription();
   private readonly editors = new Set<() => boolean>();
@@ -245,8 +247,10 @@ export class TeamStore implements OnDestroy {
     }
   }
 
-  async load(): Promise<void> {
+  /** `why` notes a reload for the freeze monitor: redrawing the whole team is the heaviest thing the site does. */
+  async load(why?: 'live' | 'save'): Promise<void> {
     const b = await this.api.team(this.teamId());
+    if (why) this.freeze.mark(why);
     this.bundle.set(b);
     this.live.held.set(false);
     void this.convertPracticeTimes();
@@ -297,7 +301,7 @@ export class TeamStore implements OnDestroy {
     if (!this.teamId()) return;
     if (!force && this.isEditing()) { this.live.held.set(true); return; }
     try {
-      await this.load();
+      await this.load('live');
       this.changed.next(collections);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 403 || err.status === 404)) { this.lost.next(this.teamId()); return; }
@@ -310,7 +314,7 @@ export class TeamStore implements OnDestroy {
     try {
       await fn(this.teamId());
       if (done) this.toast.show(done);
-      await this.load();
+      await this.load('save');
       return true;
     } catch (err) {
       this.toast.show(explain(err), true);
