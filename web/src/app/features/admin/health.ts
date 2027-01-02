@@ -86,6 +86,29 @@ type Period = HealthReport['period'];
         </section>
       </div>
 
+      <section class="card" aria-labelledby="hl-fz">
+        <div class="card-h"><h3 id="hl-fz">Freezes</h3><span class="small muted">times a page stopped answering for {{ secs(d.freezeMs ?? 500) }} or more</span></div>
+        <div class="card-b">
+          @if (d.freezes?.length) {
+            <div class="table-wrap">
+              <table class="us-table">
+                <thead><tr><th scope="col">Page</th><th scope="col" class="num">Freezes</th><th scope="col" class="num">On phones</th><th scope="col" class="num">Typical</th><th scope="col" class="num">Longest</th><th scope="col">Just before</th><th scope="col">Last</th></tr></thead>
+                <tbody>
+                  @for (f of d.freezes; track f.area) {
+                    <tr>
+                      <td><b>{{ f.label }}</b></td><td class="num tn">{{ f.n }}</td><td class="num tn">{{ f.phones }}</td>
+                      <td class="num tn">{{ secs(f.average) }}</td><td class="num tn">@if (f.longest >= 2000) { <span class="pill p-bad">{{ secs(f.longest) }}</span> } @else { {{ secs(f.longest) }} }</td>
+                      <td class="small">@for (c of f.causes; track c.cause; let last = $last) { {{ c.label }} <span class="muted tn">({{ c.n }})</span>@if (!last) {<br>} }</td>
+                      <td class="small muted">{{ when(f.lastAt) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else { <p class="ok-text" style="margin:0"><b>No freezes.</b> <span class="muted small">No page stopped answering in this period.</span></p> }
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="hl-rel">
         <div class="card-h"><h3 id="hl-rel">Recent releases</h3><span class="small muted">first opened, and requests that failed in the hour after</span></div>
         <div class="card-b">

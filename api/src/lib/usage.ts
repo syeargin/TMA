@@ -11,6 +11,7 @@
  *   HEALTH#<yyyy-mm>  / D#<dd>#H#<hh>   { n, err }           API requests per hour, and the ones that failed
  *                     D#<dd>#E#<area>   { n, lastAt, status } failed requests by page
  *                     D#<dd>#CE#<area>  { n }                errors in people's browsers, by page
+ *                     D#<dd>#FZ#<device>#<area>#<cause>  { n, ms, max, lastAt }  pages that froze, and for how long
  *   RELEASES          / C#<commit>      { at }               when a release was first opened
  *   SEEN#<team>       / <sub>           { day, week, kind }  the last day each member opened the team
  *
@@ -22,7 +23,7 @@ import { QueryCommand, UpdateCommand, DeleteCommand } from "@aws-sdk/lib-dynamod
 import { ddb, TABLE } from "./db.js";
 import { localParts } from "./comms/zoned.js";
 import { DEFAULT_TIME_ZONE } from "../shared/messages.js";
-import { bucketOf, kindOf, type Action, type Area, type Device, type Source } from "../shared/usage.js";
+import { bucketOf, kindOf, type Action, type Area, type Device, type FreezeCause, type Source } from "../shared/usage.js";
 
 export const USAGE_ZONE = DEFAULT_TIME_ZONE;
 export const KEEP_MONTHS = 13;
@@ -99,6 +100,20 @@ export async function countView(v: View, at = new Date()) {
 export async function countBrowserError(area: Area, at = new Date()) {
   const s = stamp(at);
   await add(`HEALTH#${s.month}`, `D#${s.dd}#CE#${area}`, s.date, { n: 1 });
+}
+
+/** A page stopped answering for `ms` (see FREEZE_MS). Totals and the longest, by device, page and cause. */
+export async function countFreeze(f: { area: Area; device: Device; cause: FreezeCause; ms: number }, at = new Date()) {
+  const s = stamp(at);
+  const ms = Math.round(f.ms);
+  const sk = `D#${s.dd}#FZ#${f.device}#${f.area}#${f.cause}`;
+  await add(`HEALTH#${s.month}`, sk, s.date, { n: 1, ms }, { lastAt: at.toISOString() });
+  // The longest one that day: a second write, so it only raises the number.
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE, Key: { PK: `HEALTH#${s.month}`, SK: sk },
+    UpdateExpression: "SET #max = :ms", ConditionExpression: "attribute_not_exists(#max) OR #max < :ms",
+    ExpressionAttributeNames: { "#max": "max" }, ExpressionAttributeValues: { ":ms": ms }
+  })).catch((err: { name?: string }) => { if (err?.name !== "ConditionalCheckFailedException") throw err; });
 }
 
 /** The first time anyone opens a release of the site: roughly when it went out. */
